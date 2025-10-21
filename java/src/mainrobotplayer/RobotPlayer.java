@@ -23,6 +23,22 @@ public class RobotPlayer {
      */
     static int turnCount = 0;
 
+    /*
+     * STATS for robots
+     * These would be set to specific values depending on the robot
+     * prior to the infinite loop inside the run() function
+     */
+    static int hp = 0;
+    static int paintCapacity = 0;
+    static int paintCost = 0;
+    static int moneyCost = 0;
+
+    // Attack stats
+    static int attackCost = 0;
+    static float attackRadius = 0; // Needs to be a float since mopper has an attack radius of sqrt(2)
+    static int attackDamage = 0;
+    static int attackCooldown = 0;
+
     /**
      * A random number generator.
      * We will use this RNG to make some random moves. The Random class is provided by the java.util.Random
