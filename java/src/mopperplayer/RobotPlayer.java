@@ -1,4 +1,4 @@
-package mainrobotplayer;
+package mopperplayer;
 
 import battlecode.common.*;
 
