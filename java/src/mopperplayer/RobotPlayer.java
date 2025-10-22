@@ -24,20 +24,21 @@ public class RobotPlayer {
     static int turnCount = 0;
 
     /*
-     * STATS for robots
-     * These would be set to specific values depending on the robot
-     * prior to the infinite loop inside the run() function
+     * STATS for the mopper
      */
-    static int hp = 0;
-    static int paintCapacity = 0;
-    static int paintCost = 0;
-    static int moneyCost = 0;
+    static int hp = 50;
+    static int paintCapacity = 100;
+    static int paintCost = 100;
+    static int moneyCost = 300;
 
     // Attack stats
     static int attackCost = 0;
-    static float attackRadius = 0; // Needs to be a float since mopper has an attack radius of sqrt(2)
-    static int attackDamage = 0;
-    static int attackCooldown = 0;
+    static float attackRadius = 2^(1/2); // Needs to be a float since mopper has an attack radius of sqrt(2)
+    static int attackDamage = 10;
+    static int attackCooldown = 30;
+
+    static final int MOVEMENT_COOLDOWN_LIMIT = 10;
+    static final int ATTACK_COOLDOWN_LIMIT = 10;
 
     /**
      * A random number generator.
@@ -70,10 +71,10 @@ public class RobotPlayer {
     public static void run(RobotController rc) throws GameActionException {
         // Hello world! Standard output is very useful for debugging.
         // Everything you say here will be directly viewable in your terminal when you run a match!
-        System.out.println("I'm alive");
+        System.out.println("Mopper: I'm alive");
 
         // You can also use indicators to save debug notes in replays.
-        rc.setIndicatorString("Hello world!");
+        rc.setIndicatorString("Mopper is active and ready to mop up the field!");
 
         while (true) {
             // This code runs during the entire lifespan of the robot, which is why it is in an infinite
@@ -208,28 +209,285 @@ public class RobotPlayer {
         }
     }
 
+    // MOPPER CHANGES
+    // =====================================================================================================
 
     /**
      * Run a single turn for a Mopper.
      * This code is wrapped inside the infinite loop in run(), so it is called once per turn.
      */
     public static void runMopper(RobotController rc) throws GameActionException{
-        // Move and attack randomly.
-        Direction dir = directions[rng.nextInt(directions.length)];
-        MapLocation nextLoc = rc.getLocation().add(dir);
-        if (rc.canMove(dir)){
-            rc.move(dir);
+
+        // first, try to refill paint from towers
+        refillPaintFromTowers(rc);
+
+        // transfer paint to an ally if possible
+        transferPaintToAlly(rc);
+
+        // Attempt to find an enemy tile and move there.
+        // Attack the enemy tile if it is in range
+        // if no enemy tile exists, move randomly.
+        MapLocation enemyLoc = findEnemyTile(rc);
+        Direction dir = null;                                               // placeholder direction variable - determine where to move the bot
+
+        if (enemyLoc == null) {                                             // no enemy robot or enemy paint tile found in vision radius, move randomly
+            moveTowardEnemyTile(rc, null);                              // move randomly
+        } else {                                                            // found an enemy tile - move toward it and attack adjacent enemies
+            dir = rc.getLocation().directionTo(enemyLoc);                   // get the direction toward the enemy tile
+
+            if (enemyLoc.isAdjacentTo(rc.getLocation())) {                  // enemy tile is adjacent to current location
+                RobotInfo enemyBot = rc.senseRobotAtLocation(enemyLoc);     // check if there is an enemy bot
+                if (enemyBot != null) {                                     // enemy bot found
+                    // there is an enemy robot, check team and type
+                    Team enemyBotTeam = enemyBot.getTeam();                 // ensure the enemyBot is an opponent
+                    UnitType enemyBotType = enemyBot.getType();             // confirm the enemyBot is a robot (not a tower)
+
+
+                    if (enemyBotTeam == rc.getTeam().opponent() && 
+                    (enemyBotType == UnitType.MOPPER || enemyBotType == UnitType.SOLDIER || enemyBotType == UnitType.SPLASHER)) {
+                        // mop swing if possible, otherwise, do a standard attack
+                        if (rc.canMopSwing(dir)){
+                            if (rc.isActionReady()) {                       // do not mop swing if action is not ready
+                                rc.mopSwing(dir);
+                                System.out.println("Mop Swing! Booyah!");
+                            }
+                        } else {                                            // mop swing not possible
+                            //System.out.println("Standard Mopper attack");
+                            attackEnemyTile(rc, enemyLoc);                  // standard mopper attack
+                        }
+                    } else {                                                // enemy bot is a tower or bot is an ally
+                        // move randomly
+                        moveTowardEnemyTile(rc, null);                  // move randomly
+                    }
+                } else {                                                    // no enemy bot found, move toward enemy loc
+                    attackEnemyTile(rc, enemyLoc);                          // standard mopper attack
+                }
+            } else {
+                // at this point, the enemy tile is not adjacent to the current location
+                moveTowardEnemyTile(rc, dir);                               // move toward the enemy tile
+            }
+
         }
-        if (rc.canMopSwing(dir)){
-            rc.mopSwing(dir);
-            System.out.println("Mop Swing! Booyah!");
-        }
-        else if (rc.canAttack(nextLoc)){
-            rc.attack(nextLoc);
-        }
+
+        
+
         // We can also move our code into different methods or classes to better organize it!
         updateEnemyRobots(rc);
     }
+
+    // =====================================================================================================
+
+
+    /*
+     * Find the nearest tile with enemy paint and return its location
+     * Otherwise, return the location of an enemy robot or no location (move randomly)
+     */
+    public static MapLocation findEnemyTile(RobotController rc) throws GameActionException {
+        // sense nearby tiles in the vision radius
+        MapInfo[] tiles = rc.senseNearbyMapInfos(-1);
+
+        // check for nearby enemy robots
+        RobotInfo[] enemyRobots = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
+
+        // the location to return
+        MapLocation enemyLoc = null;
+
+        // for each sensed tile, get location and paint value
+        for (MapInfo tile: tiles) {
+            MapLocation loc = tile.getMapLocation();
+            PaintType paint = tile.getPaint();
+
+            // get the direction toward the tile if the tile has enemy paint
+            // try to move there if possible
+            if (paint == PaintType.ENEMY_PRIMARY || paint == PaintType.ENEMY_SECONDARY) {
+                enemyLoc = loc;
+                return enemyLoc; // tile with enemy paint
+            } 
+        }
+
+        // at this point, no tile with enemy paint was found. check for enemy robots
+        for (RobotInfo enemyRobot : enemyRobots) {
+            MapLocation tempEnemyLoc = enemyRobot.getLocation();
+
+            // if the mopper is next to an enemy robot, return its location
+            if (tempEnemyLoc.isAdjacentTo(rc.getLocation())) {
+                enemyLoc = tempEnemyLoc;
+                return enemyLoc; // tile with enemy
+            }
+        }
+
+        // no enemy bot or tile with enemy paint was found.
+        // return null, which informs the bot to move in a random direction otherwise
+        return null;
+    }
+
+    /**
+     * Move the mopper toward a tile with enemy paint or an enemy robot.
+     * Move randomly if no enemies are found.
+     * Ensure cooldown conditions are respected.
+     */
+    public static void moveTowardEnemyTile(RobotController rc, Direction dir) throws GameActionException {
+        // check the robot's movement cooldown
+        // if it is too high, return
+        if (rc.getMovementCooldownTurns() >= MOVEMENT_COOLDOWN_LIMIT) {
+            return;
+        }
+        
+        // check if movement is ready
+        if (!rc.isMovementReady()) {
+            return;
+        }
+
+        // if direction is null, use a random direction
+        if (dir == null) {
+            dir = directions[rng.nextInt(directions.length)];
+        }
+
+        // move if allowed
+        if (rc.canMove(dir)) {
+            rc.move(dir);
+        }
+    }
+
+    /*
+     * Mopper: Attack an enemy tile 
+     * This attack removes paint from the tile.
+     */
+    public static void attackEnemyTile(RobotController rc, MapLocation loc) throws GameActionException {
+
+        // check if attack cooldown is not exceeded
+        if (rc.getActionCooldownTurns() >= ATTACK_COOLDOWN_LIMIT) {
+            return;
+        }
+
+        // check if action is ready
+        if (!rc.isActionReady()) {
+            return;
+        }
+
+        // assume attack cooldown is not exceeded
+        if (rc.canAttack(loc)) {                    // if the mopper can attack the tile, it will only attack a tile with paint
+            MapInfo tile = rc.senseMapInfo(loc);    // get the info about the tile
+            
+
+            // if the tile has enemy paint, attack that tile
+            // mop away the enemy paint 
+            if (tile.getPaint() == PaintType.ENEMY_PRIMARY || tile.getPaint() == PaintType.ENEMY_SECONDARY) {
+                System.out.println("Mopper is attacking enemy tile!!!");
+                rc.attack(loc);
+            }
+
+            
+        }
+
+    }
+
+    // =====================================================================================================
+    // The functions below deal with paint transfers.
+
+    /**
+     * Mopper: Try to get paint from towers if the paint capacity is low
+     */
+    public static void refillPaintFromTowers(RobotController rc) throws GameActionException {
+
+        // don't try to refill from towers if cooldown is not less than 10
+        if (rc.getActionCooldownTurns() >= ATTACK_COOLDOWN_LIMIT) {
+            return;
+        }
+
+        // check if paint amount is < 100
+        if (rc.getPaint() < 100) {
+
+            // do not withdraw paint if cooldown is exceeded
+            if (!rc.isActionReady()) {
+                return;
+            }
+
+            // sense all ally robots near the user
+            RobotInfo[] robotInfoList = rc.senseNearbyRobots(rc.getLocation(), -1, rc.getTeam()); 
+    
+            // check for paint towers
+            for (RobotInfo towers: robotInfoList) {
+                if (towers.getType() == UnitType.LEVEL_ONE_PAINT_TOWER || 
+                    towers.getType() == UnitType.LEVEL_TWO_PAINT_TOWER || 
+                    towers.getType() == UnitType.LEVEL_THREE_PAINT_TOWER) {
+                    // check if paint can be moved to the robot
+                    // TODO: adjust paint amount to transfer
+                    if (rc.canTransferPaint(towers.getLocation(), -100)) {
+                        rc.transferPaint(towers.getLocation(), -100);
+                        System.out.println("Tower refilling robot with 100 paint");
+                        break;
+                    }
+                }
+            }
+        }
+
+        // end
+    }
+
+
+    /*
+     * Mopper: Transfer paint to a given ally robot
+     * Moppers have a paint capacity of 100
+     * 
+     */
+    public static void transferPaintToAlly(RobotController rc) throws GameActionException {
+        // check if attack cooldown is not exceeded
+        if (rc.getActionCooldownTurns() >= ATTACK_COOLDOWN_LIMIT) {
+            return;
+        }
+
+        // confirm that the action is ready
+        if (!rc.isActionReady()) {
+            return;
+        }
+
+        // check if the robot has enough paint to transfer
+        if (rc.getPaint() < 60) {
+            return;
+        }
+
+        // sense all ally robots near the user
+        RobotInfo[] robotInfoList = rc.senseNearbyRobots(rc.getLocation(), -1, rc.getTeam()); 
+
+        for (RobotInfo info: robotInfoList) {
+            
+            // get ally location, paint amount, and type
+            MapLocation loc = info.getLocation();           // location
+            int allyPaintAmount = info.getPaintAmount();    // remaining paint
+            UnitType allyType = info.getType();             // robot or tower
+
+            // determine the condition for transferring paint
+            // based on the total paint capacity of a specific robot
+            int totalPaintAmount = 0;
+            if (allyType == UnitType.SOLDIER) {
+                totalPaintAmount = 200;
+            } else if (allyType == UnitType.SPLASHER) {
+                totalPaintAmount = 300;
+            } else if (allyType == UnitType.MOPPER) {
+                totalPaintAmount = 100;
+            } else { // towers - TODO
+                totalPaintAmount = 500;
+            }
+            // If the mopper can transfer paint to the location, it will do so
+            // only transfer paint if the ally is a robot (not a tower) and the ally has 50% or less paint remaining
+            if (allyType == UnitType.SOLDIER || allyType == UnitType.SPLASHER || allyType == UnitType.MOPPER) {
+                int paint_to_transfer = 50;
+                if (rc.canTransferPaint(loc, paint_to_transfer)){
+                    if (allyPaintAmount < (0.5 * totalPaintAmount)) {
+                        System.out.println("Transferring paint to ally");
+                        rc.transferPaint(loc, paint_to_transfer);
+                        break;
+                    }
+                }
+            }
+
+        }
+        // end loop
+    }
+
+    // =====================================================================================================
+
 
     public static void updateEnemyRobots(RobotController rc) throws GameActionException{
         // Sensing methods can be passed in a radius of -1 to automatically 
