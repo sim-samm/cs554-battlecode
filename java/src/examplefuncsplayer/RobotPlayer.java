@@ -54,7 +54,7 @@ public class RobotPlayer {
     public static void run(RobotController rc) throws GameActionException {
         // Hello world! Standard output is very useful for debugging.
         // Everything you say here will be directly viewable in your terminal when you run a match!
-        System.out.println("I'm alive");
+        //System.out.println("I'm alive");
 
         // You can also use indicators to save debug notes in replays.
         rc.setIndicatorString("Hello world!");
@@ -116,15 +116,16 @@ public class RobotPlayer {
         if (robotType == 0 && rc.canBuildRobot(UnitType.SOLDIER, nextLoc)){
             rc.buildRobot(UnitType.SOLDIER, nextLoc);
             System.out.println("BUILT A SOLDIER");
+            System.out.println("BUILT A SOLDIER at " + nextLoc);
         }
         else if (robotType == 1 && rc.canBuildRobot(UnitType.MOPPER, nextLoc)){
             rc.buildRobot(UnitType.MOPPER, nextLoc);
-            System.out.println("BUILT A MOPPER");
+            //System.out.println("BUILT A MOPPER");
         }
         else if (robotType == 2 && rc.canBuildRobot(UnitType.SPLASHER, nextLoc)){
             // rc.buildRobot(UnitType.SPLASHER, nextLoc);
             // System.out.println("BUILT A SPLASHER");
-            rc.setIndicatorString("SPLASHER NOT IMPLEMENTED YET");
+            //rc.setIndicatorString("SPLASHER NOT IMPLEMENTED YET");
         }
 
         // Read incoming messages
@@ -141,6 +142,15 @@ public class RobotPlayer {
      * Run a single turn for a Soldier.
      * This code is wrapped inside the infinite loop in run(), so it is called once per turn.
      */
+    /**
+     * The runSoldier function will call those new soldier's functions (moveToObjective and attackNearestEnemy)
+     * Instead of the original randomly move, the soldier will now move base don the new logic of new functions. 
+     * @param rc
+     * @throws GameActionException
+     */
+
+    //--------------------------->Original runSoldier codebase<------------------------------------
+    /** 
     public static void runSoldier(RobotController rc) throws GameActionException{
         // Sense information about all visible nearby tiles.
         MapInfo[] nearbyTiles = rc.senseNearbyMapInfos();
@@ -151,12 +161,12 @@ public class RobotPlayer {
                 curRuin = tile;
             }
         }
+        //start change the moving logic here by calling the new functions
         if (curRuin != null){
             MapLocation targetLoc = curRuin.getMapLocation();
             Direction dir = rc.getLocation().directionTo(targetLoc);
             if (rc.canMove(dir))
                 rc.move(dir);
-            // Mark the pattern we need to draw to build a tower here if we haven't already.
             MapLocation shouldBeMarked = curRuin.getMapLocation().subtract(dir);
             if (rc.senseMapInfo(shouldBeMarked).getMark() == PaintType.EMPTY && rc.canMarkTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)){
                 rc.markTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
@@ -191,6 +201,59 @@ public class RobotPlayer {
             rc.attack(rc.getLocation());
         }
     }
+        */
+//------------------->end of the original runSoldier codebase<-----------------------------------------------
+
+//-----------------------start of the new version (calling new functions) of runSoldier call <-----------------
+
+public static void runSoldier(RobotController rc) throws GameActionException {
+    System.out.println("runSoldier called for robot at " + rc.getLocation());
+    // Sense information about all visible nearby tiles.
+    MapInfo[] nearbyTiles = rc.senseNearbyMapInfos();
+    // Search for a nearby ruin to complete.
+    MapInfo curRuin = null;
+    for (MapInfo tile : nearbyTiles) {
+        if (tile.hasRuin()) {
+            curRuin = tile;
+        }
+    }
+    if (curRuin != null) {
+        MapLocation targetLoc = curRuin.getMapLocation();
+        // NEW: Use smart movement to approach the ruin
+        moveToObjective(rc, targetLoc);
+
+        // Mark the pattern we need to draw to build a tower here if we haven't already.
+        MapLocation shouldBeMarked = curRuin.getMapLocation().subtract(rc.getLocation().directionTo(targetLoc));
+        if (rc.senseMapInfo(shouldBeMarked).getMark() == PaintType.EMPTY && rc.canMarkTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) {
+            rc.markTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+            System.out.println("Trying to build a tower at " + targetLoc);
+        }
+        // Fill in any spots in the pattern with the appropriate paint.
+        for (MapInfo patternTile : rc.senseNearbyMapInfos(targetLoc, 8)) {
+            if (patternTile.getMark() != patternTile.getPaint() && patternTile.getMark() != PaintType.EMPTY) {
+                boolean useSecondaryColor = patternTile.getMark() == PaintType.ALLY_SECONDARY;
+                if (rc.canAttack(patternTile.getMapLocation()))
+                    rc.attack(patternTile.getMapLocation(), useSecondaryColor);
+            }
+        }
+        // Complete the ruin if we can.
+        if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) {
+            rc.completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+            rc.setTimelineMarker("Tower built", 0, 255, 0);
+            System.out.println("Built a tower at " + targetLoc + "!");
+        }
+    } else {
+        // NEW: If no ruin, prioritize enemy engagement
+        attackNearestEnemy(rc);
+
+        // Optionally, move toward a strategic location (e.g., center of map or rally point)
+        // moveToObjective(rc, new MapLocation(10, 10));
+    }
+
+}
+//-----------------------end of the new version (calling new functions) of runSoldier call <-----------------
+
+
     /** Here goes 2 new function for the soldier: 
      * One is called moveToObjective,
      * and another is called attackNearestEnemy.
@@ -203,15 +266,24 @@ public class RobotPlayer {
     */
     public static void moveToObjective(RobotController rc, MapLocation target ) throws GameActionException{
         MapLocation currentLoc = rc.getLocation();
+        // begin of test
+        System.out.println("moveToObjective called. Current: " + currentLoc + ", Target: " + target);
+        //end of test
         if (currentLoc.equals(target)) {
         // Already at the target location
+        //start test
+        System.out.println("Already at target location: " + target);
+        //end test
         return;
         }
         //else, try to move directly toward the target
         Direction dir = currentLoc.directionTo(target); 
         if (rc.canMove(dir)) {
-        rc.move(dir);
-        return;
+            //B_test
+            System.out.println("Moving directly toward target in direction: " + dir);
+            //end_test
+            rc.move(dir);
+            return;
         }
         // If blocked, try all directions and picks the one that gets closest to the target and is not blocked.
         int bestDist = currentLoc.distanceSquaredTo(target);
@@ -225,8 +297,13 @@ public class RobotPlayer {
             }
         }
         if (bestDir != null) {
+            //B_test
+            System.out.println("Obstacle detected. Moving in alternative direction: " + bestDir);
+            //end_test 
             rc.move(bestDir);
-        }  
+        }  else{
+            System.out.println("No valid move found this turn.");
+        }
     // If no move is possible, do nothing this turn
     }
 
@@ -237,8 +314,14 @@ public class RobotPlayer {
     public static void attackNearestEnemy(RobotController rc) throws GameActionException{
         // Sense all nearby enemy robots
         RobotInfo[] enemies = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
+        //test
+        System.out.println("attackNearestEnemy called. Enemies found: " + enemies.length);
+        //end test
         if (enemies.length == 0) {
         // No enemies nearby, nothing to attack
+        //test
+        System.out.println("No enemies nearby.");
+        //end test
         return;
         }
         // Find the closest enemy
@@ -254,7 +337,12 @@ public class RobotPlayer {
         }
         // Attack the closest enemy if possible
         if (nearestEnemy != null && rc.canAttack(nearestEnemy.getLocation())) {
+            //test
+            System.out.println("Attacking nearest enemy at: " + nearestEnemy.getLocation());
+            //end test
             rc.attack(nearestEnemy.getLocation());
+        } else{
+            System.out.println("Nearest enemy not in attack range.");
         }
     }
 
@@ -272,7 +360,7 @@ public class RobotPlayer {
         }
         if (rc.canMopSwing(dir)){
             rc.mopSwing(dir);
-            System.out.println("Mop Swing! Booyah!");
+            //System.out.println("Mop Swing! Booyah!");
         }
         else if (rc.canAttack(nextLoc)){
             rc.attack(nextLoc);
