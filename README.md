@@ -1,16 +1,47 @@
-# Battlecode 2025 Scaffold
+# CS554 Software Engineering Battlecode Project
+#### Lee Hoang, Simeon Sammons, Jingjie Lu, Marc Chenard
+#### Fall 2025, Portland State University
 
-This is the Battlecode 2025 scaffold, containing starter code and useful scripts for running and compiling your bot.
+Disclaimer: This project makes use of code found in the Battlecode 2025 Scaffold
 
-**We are using a rewritten version of the client this year, so please let teh devs know 
-if you encounter any issues or have any feedback!**
 
-### Project Structure
+### Project Structure:
+- `java/src/` Currently contains implementations of different robot types
 
-- `java/`
-   Scaffold for the Java engine. If Java is your preferred language, please use this 
-   subdirectory and follow the README file included there.
-- `python/`
-   Scaffold for the Python engine. If Python is your preferred language, please use this subdirectory and follow the README file included there.
+### Useful Resources:
+• [2025 Battlecode Specifications] (https://releases.battlecode.org/specs/battlecode25/3.1.0/specs.pdf)
+• [Battlecode API Information] (https://releases.battlecode.org/javadoc/battlecode25/3.1.0/battlecode/common/package-summary.html)
 
-Keep in mind, Python is **EXPERIMENTAL**, and not eligible to participate against other java bots. Please see the website for more details.
+
+### Sprint 1 Minimum Requirements:
+– Robots: Implement and use at least two different robot types (Soldier, Splasher, Mopper) 
+
+### Current File Structure:
+cs554-battlecode/
+├── LICENSE
+├── README.md
+└── java/
+    ├── build.gradle
+    ├── engine_version.txt
+    ├── client_version.txt
+    ├── gradle.properties
+    ├── gradlew
+    ├── gradlew.bat
+    ├── README.md
+    ├── gradle/
+    │   └── wrapper/
+    │       └── gradle-wrapper.properties
+    ├── src/
+    │   ├── examplefuncsplayer/
+    │   │   └── RobotPlayer.java
+    │   ├── funcsplasher/
+    │   │   └── RobotPlayer.java
+    │   └── mopperplayer/
+    │       └── RobotPlayer.java
+    └── test/
+        ├── examplefuncsplayer/
+        │   └── RobotPlayerTest.java
+        ├── funcsplasher/
+        │   └── RobotPlayerTest.java
+        └── mopperplayer/
+            └── RobotPlayerTest.java
