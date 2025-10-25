@@ -1,16 +1,42 @@
-# Battlecode 2025 Scaffold
+# CS554/654 Software Engineering Battlecode Project
+#### Lee Hoang, Simeon Sammons, Jingjie Lu, Marc Chenard
+#### Fall 2025, Portland State University
+#### 🎮 "We're not saying we'll win, but our robots are *very* optimistic." 🤺
 
-This is the Battlecode 2025 scaffold, containing starter code and useful scripts for running and compiling your bot.
+### Useful Resources:
+• [2025 Battlecode Specifications](https://releases.battlecode.org/specs/battlecode25/3.1.0/specs.pdf)
+• [Battlecode API Information](https://releases.battlecode.org/javadoc/battlecode25/3.1.0/battlecode/common/package-summary.html)
 
-**We are using a rewritten version of the client this year, so please let teh devs know 
-if you encounter any issues or have any feedback!**
+### Sprint 1 Minimum Requirements:
+• Robots: Implement and use at least two different robot types (Soldier, Splasher, Mopper) 
 
-### Project Structure
+### Project Structure:
+```
+cs554-battlecode/
+│
+├── java/                          # Main Java project directory
+│   ├── src/                       # Bot source code
+│   │   ├── examplefuncsplayer/    # Example functional player
+│   │   ├── funcsplasher/          # Splash-based strategy bot
+│   │   └── mopperplayer/          # Mopper strategy implementation
+│   │
+│   ├── test/                      # Unit tests for bots
+│   │   ├── examplefuncsplayer/
+│   │   ├── funcsplasher/
+│   │   └── mopperplayer/
+│   │
+│   ├── gradle/                    # Gradle wrapper configuration
+│   ├── build.gradle               # Build configuration
+│   └── gradlew                    # Gradle wrapper script
+│
+├── LICENSE
+└── README.md
+```
 
-- `java/`
-   Scaffold for the Java engine. If Java is your preferred language, please use this 
-   subdirectory and follow the README file included there.
-- `python/`
-   Scaffold for the Python engine. If Python is your preferred language, please use this subdirectory and follow the README file included there.
+### **Key Directories:**
+- **`src/`** - Contains our bot implementations (each subdirectory is a different bot/player)
+- **`test/`** - Unit tests for each corresponding bot
+- **`gradle/`** - Gradle wrapper configuration for build consistency
 
-Keep in mind, Python is **EXPERIMENTAL**, and not eligible to participate against other java bots. Please see the website for more details.
+
+### Disclaimer: This project makes use of code found in the Battlecode 2025 Scaffold

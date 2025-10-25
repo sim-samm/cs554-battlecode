@@ -1,7 +1,8 @@
-# Battlecode 2025 Scaffold - Java
+# CS554 Software Engineering Battlecode Project
+#### Lee Hoang, Simeon Sammons, Jingjie Lu, Marc Chenard
+#### Fall 2025, Portland State University
 
-This is the Battlecode 2025 Java scaffold, containing an `examplefuncsplayer`. Read https://play.battlecode.org/bc25java/quick_start !
-
+Disclaimer: This project was started from the Battlecode 2025 Java scaffold, containing an `examplefuncsplayer`. Read https://play.battlecode.org/bc25java/quick_start !
 
 ### Project Structure
 
