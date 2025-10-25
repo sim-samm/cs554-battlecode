@@ -16,6 +16,12 @@ public class RobotPlayer {
      * these variables are static, in Battlecode they aren't actually shared between your robots.
      */
     static int turnCount = 0;
+    
+    /**
+     * Counter to track which robot type to spawn next in round-robin fashion.
+     * 0 = SOLDIER, 1 = MOPPER, 2 = SPLASHER
+     */
+    static int spawnIndex = 0;
 
     /**
      * A random number generator.
@@ -62,7 +68,6 @@ public class RobotPlayer {
     public static void run(RobotController rc) throws GameActionException {
         // Hello world! Standard output is very useful for debugging.
         // Everything you say here will be directly viewable in your terminal when you run a match!
-        System.out.println("Splasher is alive");
 
         // You can also use indicators to save debug notes in replays.
         rc.setIndicatorString("Splasher ready for AoE attacks!");
@@ -116,22 +121,66 @@ public class RobotPlayer {
      * This code is wrapped inside the infinite loop in run(), so it is called once per turn.
      */
     public static void runTower(RobotController rc) throws GameActionException{
-        // Pick a direction to build in.
-        Direction dir = directions[rng.nextInt(directions.length)];
-        MapLocation nextLoc = rc.getLocation().add(dir);
-        // Pick a random robot type to build.
-        int robotType = rng.nextInt(3);
-        if (robotType == 0 && rc.canBuildRobot(UnitType.SOLDIER, nextLoc)){
-            rc.buildRobot(UnitType.SOLDIER, nextLoc);
-            System.out.println("BUILT A SOLDIER");
+        // Try multiple directions to find a valid build location
+        boolean built = false;
+        
+        // Log tower status occasionally for debugging
+        if (turnCount % 20 == 0) {
+            System.out.println("Tower paint: " + rc.getPaint() + ", Action ready: " + rc.isActionReady());
         }
-        else if (robotType == 1 && rc.canBuildRobot(UnitType.MOPPER, nextLoc)){
-            rc.buildRobot(UnitType.MOPPER, nextLoc);
-            System.out.println("BUILT A MOPPER");
+        
+        // Try all 8 directions to find a valid build spot
+        for (int i = 0; i < directions.length && !built; i++) {
+            Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+            MapLocation nextLoc = rc.getLocation().add(dir);
+            
+            // Check if location is on the map and passable
+            if (!rc.onTheMap(nextLoc)) {
+                System.out.println("Location " + nextLoc + " is off map");
+                continue;
+            }
+            
+            // Round-robin spawning: try to build the robot type indicated by spawnIndex
+            // 0 = SOLDIER, 1 = MOPPER, 2 = SPLASHER
+            UnitType typeToBuild = null;
+            String typeName = "";
+            
+            switch (spawnIndex) {
+                case 0:
+                    typeToBuild = UnitType.SOLDIER;
+                    typeName = "SOLDIER";
+                    break;
+                case 1:
+                    typeToBuild = UnitType.MOPPER;
+                    typeName = "MOPPER";
+                    break;
+                case 2:
+                    typeToBuild = UnitType.SPLASHER;
+                    typeName = "SPLASHER";
+                    break;
+            }
+            
+            // Try to build the current robot type
+            if (rc.canBuildRobot(typeToBuild, nextLoc)) {
+                rc.buildRobot(typeToBuild, nextLoc);
+                System.out.println("BUILT A " + typeName + " at " + nextLoc + " (round-robin index: " + spawnIndex + ")");
+                built = true;
+                
+                // Move to next robot type in the round-robin sequence
+                spawnIndex = (spawnIndex + 1) % 3;
+                break; // Exit the direction loop since we successfully built
+            } else {
+                // Only log failures occasionally to avoid memory issues
+                if (turnCount % 10 == 0) {
+                    System.out.println(typeName + " build failed at " + nextLoc + 
+                                     " - Paint: " + rc.getPaint() + 
+                                     ", Action ready: " + rc.isActionReady());
+                }
+            }
         }
-        else if (robotType == 2 && rc.canBuildRobot(UnitType.SPLASHER, nextLoc)){
-            rc.buildRobot(UnitType.SPLASHER, nextLoc);
-            System.out.println("BUILT A SPLASHER");
+        
+        if (!built && turnCount % 50 == 0) {
+            System.out.println("Failed to build any robot this turn (next type: " + spawnIndex + ")");
         }
 
         // Read incoming messages
