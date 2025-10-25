@@ -33,9 +33,6 @@ public class RobotPlayer {
     static int attackDamage = 10;
     static int attackCooldown = 30;
 
-    static final int MOVEMENT_COOLDOWN_LIMIT = 10;
-    static final int ATTACK_COOLDOWN_LIMIT = 10;
-
     /**
      * A random number generator.
      * We will use this RNG to make some random moves. The Random class is provided by the java.util.Random
