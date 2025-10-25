@@ -4,7 +4,9 @@ import battlecode.common.*;
 
 import java.util.Random;
 
-
+/**
+ * COMBINED CODE THAT INCLUDES MODIFIED CODE FOR ALL THREE ROBOTS
+ */
 
 /**
  * RobotPlayer is the class that describes your main robot strategy.
