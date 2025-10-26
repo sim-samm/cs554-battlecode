@@ -55,20 +55,6 @@ public class RobotPlayer {
         Direction.NORTHWEST,
     };
 
-    // Splasher-specific constants using official GameConstants
-    static final int SPLASHER_ATTACK_COST = 50;
-    static final int SPLASHER_ATTACK_COOLDOWN = 50;
-    static final int SPLASHER_ATTACK_RANGE = 2; // 2 units (not √8)
-    static final int SPLASHER_AOE_RADIUS_SQUARED = GameConstants.SPLASHER_ATTACK_AOE_RADIUS_SQUARED;
-    static final int SPLASHER_OVERPAINT_RADIUS_SQUARED = GameConstants.SPLASHER_ATTACK_ENEMY_PAINT_RADIUS_SQUARED;
-    static final int SPLASHER_DAMAGE = 100;
-    static final int SPLASHER_VISION_RADIUS_SQUARED = 20; // √20 units
-    static final int SPLASHER_PAINT_CAPACITY = 300;
-    static final int LOW_PAINT_THRESHOLD = 50; // Below 50% triggers penalties
-    static final int BYTECODE_LIMIT = GameConstants.ROBOT_BYTECODE_LIMIT;
-    static final int MOVEMENT_COOLDOWN = GameConstants.MOVEMENT_COOLDOWN;
-    static final int COOLDOWN_LIMIT = GameConstants.COOLDOWN_LIMIT;
-
     /**
      * run() is the method that is called when a robot is instantiated in the Battlecode world.
      * It is like the main function for your robot. If this method returns, the robot dies!
@@ -177,7 +163,7 @@ public static void runSoldier(RobotController rc) throws GameActionException {
     if (curRuin != null) {
         MapLocation targetLoc = curRuin.getMapLocation();
         // NEW: Use smart movement to approach the ruin
-        moveToObjective(rc, targetLoc);
+        SoldierFunctions.moveToObjective(rc, targetLoc);
 
         // Mark the pattern we need to draw to build a tower here if we haven't already.
         MapLocation shouldBeMarked = curRuin.getMapLocation().subtract(rc.getLocation().directionTo(targetLoc));
@@ -201,7 +187,7 @@ public static void runSoldier(RobotController rc) throws GameActionException {
         }
     } else {
         // NEW: If no ruin, prioritize enemy engagement
-        attackNearestEnemy(rc);
+        SoldierFunctions.attackNearestEnemy(rc);
 
         // Optionally, move toward a strategic location (e.g., center of map or rally point)
         // moveToObjective(rc, new MapLocation(10, 10));
@@ -209,99 +195,6 @@ public static void runSoldier(RobotController rc) throws GameActionException {
 
 }
 //-----------------------end of the new version (calling new functions) of runSoldier call <-----------------
-
-
-    /** Here goes 2 new function for the soldier: 
-     * One is called moveToObjective,
-     * and another is called attackNearestEnemy.
-     * The 
-     */
-
-    /** New Soldier Function 1: moveToObjective
-     * The purpose for this function is let the soldier robot to make smart move toward to target
-     * instead of doing a random movement.
-    */
-    public static void moveToObjective(RobotController rc, MapLocation target ) throws GameActionException{
-        MapLocation currentLoc = rc.getLocation();
-        // begin of test
-        System.out.println("moveToObjective called. Current: " + currentLoc + ", Target: " + target);
-        //end of test
-        if (currentLoc.equals(target)) {
-        // Already at the target location
-        //start test
-        System.out.println("Already at target location: " + target);
-        //end test
-        return;
-        }
-        //else, try to move directly toward the target
-        Direction dir = currentLoc.directionTo(target); 
-        if (rc.canMove(dir)) {
-            //B_test
-            System.out.println("Moving directly toward target in direction: " + dir);
-            //end_test
-            rc.move(dir);
-            return;
-        }
-        // If blocked, try all directions and picks the one that gets closest to the target and is not blocked.
-        int bestDist = currentLoc.distanceSquaredTo(target);
-        Direction bestDir = null;
-        for (Direction altDir : directions) {
-            MapLocation nextLoc = currentLoc.add(altDir);
-            int dist = nextLoc.distanceSquaredTo(target);
-            if (rc.canMove(altDir) && dist < bestDist) {
-                bestDist = dist;
-                bestDir = altDir;
-            }
-        }
-        if (bestDir != null) {
-            //B_test
-            System.out.println("Obstacle detected. Moving in alternative direction: " + bestDir);
-            //end_test 
-            rc.move(bestDir);
-        }  else{
-            System.out.println("No valid move found this turn.");
-        }
-    // If no move is possible, do nothing this turn
-    }
-
-    /** New Soldier Function 2: attackNearestEnemy
-     * The purpose of this function is to let the soldier robot 
-     * to actively seek out and attack the nearest enemy robot if no ruins are present.
-    */
-    public static void attackNearestEnemy(RobotController rc) throws GameActionException{
-        // Sense all nearby enemy robots
-        RobotInfo[] enemies = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
-        //test
-        System.out.println("attackNearestEnemy called. Enemies found: " + enemies.length);
-        //end test
-        if (enemies.length == 0) {
-        // No enemies nearby, nothing to attack
-        //test
-        System.out.println("No enemies nearby.");
-        //end test
-        return;
-        }
-        // Find the closest enemy
-        RobotInfo nearestEnemy = null;
-        int minDist = Integer.MAX_VALUE;
-        MapLocation myLoc = rc.getLocation();
-        for (RobotInfo enemy : enemies) {
-            int dist = myLoc.distanceSquaredTo(enemy.getLocation());
-            if (dist < minDist) {
-                minDist = dist;
-                nearestEnemy = enemy;
-            }
-        }
-        // Attack the closest enemy if possible
-        if (nearestEnemy != null && rc.canAttack(nearestEnemy.getLocation())) {
-            //test
-            System.out.println("Attacking nearest enemy at: " + nearestEnemy.getLocation());
-            //end test
-            rc.attack(nearestEnemy.getLocation());
-        } else{
-            System.out.println("Nearest enemy not in attack range.");
-        }
-    }
 
     // MOPPER CHANGES
     // =====================================================================================================
@@ -386,26 +279,26 @@ public static void runSoldier(RobotController rc) throws GameActionException {
         }
         
         // Calculate and display clumping penalty
-        int clumpingPenalty = calculateClumpingPenalty(rc);
+        int clumpingPenalty = SplasherFunctions.calculateClumpingPenalty(rc);
         
         // Manage paint resources first
-        managePaintResources(rc);
+        SplasherFunctions.managePaintResources(rc);
         
         // Update team communication
-        updateTeamCommunication(rc);
+        SplasherFunctions.updateTeamCommunication(rc);
         
         // Find and attack the best target
-        MapLocation bestTarget = findBestAttackTarget(rc);
-        if (bestTarget != null && shouldAttack(rc, bestTarget)) {
+        MapLocation bestTarget = SplasherFunctions.findBestAttackTarget(rc);
+        if (bestTarget != null && SplasherFunctions.shouldAttack(rc, bestTarget)) {
             rc.attack(bestTarget);
             System.out.println("Splasher attacked target at " + bestTarget);
         }
         
         // Move toward strategic positions or enemies
-        moveTowardTarget(rc, bestTarget);
+        SplasherFunctions.moveTowardTarget(rc, bestTarget);
         
         // Update indicators with comprehensive status
-        String indicator = "Splasher - Paint: " + rc.getPaint() + "/" + SPLASHER_PAINT_CAPACITY;
+        String indicator = "Splasher - Paint: " + rc.getPaint() + "/" + SplasherFunctions.SPLASHER_PAINT_CAPACITY;
         if (clumpingPenalty > 0) {
             indicator += ", Clump: " + clumpingPenalty;
         }
@@ -417,218 +310,11 @@ public static void runSoldier(RobotController rc) throws GameActionException {
         }
         
         // Add bytecode awareness
-        indicator += ", Bytecode: " + Clock.getBytecodeNum() + "/" + BYTECODE_LIMIT;
+        indicator += ", Bytecode: " + Clock.getBytecodeNum() + "/" + SplasherFunctions.BYTECODE_LIMIT;
         rc.setIndicatorString(indicator);
     }
 
-    /**
-     * Find the best attack target for AoE splash attack
-     */
-    private static MapLocation findBestAttackTarget(RobotController rc) throws GameActionException {
-        MapLocation bestTarget = null;
-        int bestScore = 0;
-        
-        // Look for enemy towers within attack range (2 units)
-        RobotInfo[] nearbyEnemies = rc.senseNearbyRobots(SPLASHER_ATTACK_RANGE, rc.getTeam().opponent());
-        
-        for (RobotInfo enemy : nearbyEnemies) {
-            if (enemy.getType() == UnitType.LEVEL_ONE_PAINT_TOWER || 
-                enemy.getType() == UnitType.LEVEL_TWO_PAINT_TOWER || 
-                enemy.getType() == UnitType.LEVEL_THREE_PAINT_TOWER) {
-                
-                // Calculate how many enemies would be hit by AoE
-                int score = calculateAoEScore(rc, enemy.location);
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestTarget = enemy.location;
-                }
-            }
-        }
-        
-        // If no towers found, look for any enemies
-        if (bestTarget == null) {
-            for (RobotInfo enemy : nearbyEnemies) {
-                int score = calculateAoEScore(rc, enemy.location);
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestTarget = enemy.location;
-                }
-            }
-        }
-        
-        return bestTarget;
-    }
-
-    /**
-     * Calculate the score for attacking a specific location (how many enemies in AoE)
-     */
-    private static int calculateAoEScore(RobotController rc, MapLocation target) throws GameActionException {
-        int score = 0;
-        RobotInfo[] nearbyEnemies = rc.senseNearbyRobots(target, SPLASHER_AOE_RADIUS_SQUARED, rc.getTeam().opponent());
-        
-        for (RobotInfo enemy : nearbyEnemies) {
-            // Prioritize towers
-            if (enemy.getType() == UnitType.LEVEL_ONE_PAINT_TOWER || 
-                enemy.getType() == UnitType.LEVEL_TWO_PAINT_TOWER || 
-                enemy.getType() == UnitType.LEVEL_THREE_PAINT_TOWER) {
-                score += 3; // Higher weight for towers
-            } else {
-                score += 1; // Regular weight for other units
-            }
-        }
-        
-        return score;
-    }
-
-    /**
-     * Check if we should attack the given target
-     */
-    private static boolean shouldAttack(RobotController rc, MapLocation target) throws GameActionException {
-        // Check if we have enough paint
-        if (rc.getPaint() < SPLASHER_ATTACK_COST) {
-            return false;
-        }
-        
-        // Check if action is ready (cooldown check)
-        if (!rc.isActionReady()) {
-            return false;
-        }
-        
-        // Check if we can attack the target
-        if (!rc.canAttack(target)) {
-            return false;
-        }
-        
-        // Check if we can paint the target location
-        if (!rc.canPaint(target)) {
-            return false;
-        }
-        
-        // Check if target is within range (2 units)
-        int distanceSquared = rc.getLocation().distanceSquaredTo(target);
-        if (distanceSquared > SPLASHER_ATTACK_RANGE * SPLASHER_ATTACK_RANGE) {
-            return false;
-        }
-        
-        return true;
-    }
-
-    /**
-     * Move toward a target location or explore if no target
-     */
-    private static void moveTowardTarget(RobotController rc, MapLocation target) throws GameActionException {
-        // Check if movement cooldown is below COOLDOWN_LIMIT (as per spec)
-        if (rc.getMovementCooldownTurns() >= COOLDOWN_LIMIT) {
-            return;
-        }
-        
-        if (target != null) {
-            // Move toward the target
-            Direction dir = rc.getLocation().directionTo(target);
-            if (rc.canMove(dir)) {
-                rc.move(dir);
-                return;
-            }
-            
-            // If can't move directly, try adjacent directions
-            Direction[] adjacentDirs = {dir.rotateLeft(), dir.rotateRight()};
-            for (Direction adjDir : adjacentDirs) {
-                if (rc.canMove(adjDir)) {
-                    rc.move(adjDir);
-                    return;
-                }
-            }
-        }
-        
-        // If no target or can't move toward target, move randomly
-        Direction dir = directions[rng.nextInt(directions.length)];
-        if (rc.canMove(dir)) {
-            rc.move(dir);
-        }
-    }
-
-    /**
-     * Update team communication - send and receive messages
-     */
-    private static void updateTeamCommunication(RobotController rc) throws GameActionException {
-        // Read incoming messages
-        Message[] messages = rc.readMessages(-1);
-        for (Message m : messages) {
-            System.out.println("Splasher received message: '#" + m.getSenderID() + " " + m.getBytes());
-        }
-        
-        // Send enemy location information to nearby allies
-        RobotInfo[] nearbyEnemies = rc.senseNearbyRobots(SPLASHER_VISION_RADIUS_SQUARED, rc.getTeam().opponent());
-        if (nearbyEnemies.length > 0 && turnCount % 10 == 0) { // Send every 10 turns
-            RobotInfo[] nearbyAllies = rc.senseNearbyRobots(SPLASHER_VISION_RADIUS_SQUARED, rc.getTeam());
-            for (RobotInfo ally : nearbyAllies) {
-                if (rc.canSendMessage(ally.location, nearbyEnemies.length)) {
-                    rc.sendMessage(ally.location, nearbyEnemies.length);
-                }
-            }
-        }
-    }
-
-    /**
-     * Manage paint resources - withdraw from allied towers if needed
-     */
-    private static void managePaintResources(RobotController rc) throws GameActionException {
-        // If paint is low (less than 100), try to withdraw from nearby allied towers
-        if (rc.getPaint() < 100) {
-            // Check if action cooldown is below COOLDOWN_LIMIT (required for paint transfer)
-            if (rc.getActionCooldownTurns() >= COOLDOWN_LIMIT) {
-                return;
-            }
-            
-            RobotInfo[] nearbyAllies = rc.senseNearbyRobots(2, rc.getTeam()); // Within √2 range for paint transfer
-            
-            for (RobotInfo ally : nearbyAllies) {
-                // Look for allied towers
-                if (ally.getType() == UnitType.LEVEL_ONE_PAINT_TOWER || 
-                    ally.getType() == UnitType.LEVEL_TWO_PAINT_TOWER || 
-                    ally.getType() == UnitType.LEVEL_THREE_PAINT_TOWER) {
-                    
-                    // Try to withdraw paint (negative amount means withdraw)
-                    int withdrawAmount = Math.min(50, SPLASHER_PAINT_CAPACITY - rc.getPaint()); // Don't exceed capacity
-                    if (rc.canTransferPaint(ally.location, -withdrawAmount)) {
-                        rc.transferPaint(ally.location, -withdrawAmount);
-                        System.out.println("Splasher withdrew " + withdrawAmount + " paint from tower");
-                        break; // Only withdraw from one tower per turn
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * Calculate clumping penalty based on adjacent allied robots
-     */
-    private static int calculateClumpingPenalty(RobotController rc) throws GameActionException {
-        MapLocation currentLoc = rc.getLocation();
-        int adjacentAllies = 0;
-        
-        // Check all 8 adjacent squares for allied robots
-        for (Direction dir : directions) {
-            MapLocation adjacentLoc = currentLoc.add(dir);
-            RobotInfo[] robotsAtLoc = rc.senseNearbyRobots(adjacentLoc, 0, rc.getTeam());
-            if (robotsAtLoc.length > 0) {
-                adjacentAllies++;
-            }
-        }
-        
-        // Clumping penalty is 1 × number of adjacent allied bots
-        // Doubled while in enemy territory
-        int penalty = adjacentAllies;
-        
-        // Check if we're in enemy territory (simplified check)
-        MapInfo currentTile = rc.senseMapInfo(currentLoc);
-        if (currentTile.getPaint().isEnemy()) {
-            penalty *= 2; // Doubled in enemy territory
-        }
-        
-        return penalty;
-    }
-
+    
     // =====================================================================================================
 
 
