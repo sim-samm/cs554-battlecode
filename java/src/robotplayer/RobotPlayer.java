@@ -217,8 +217,9 @@ public static void runSoldier(RobotController rc) throws GameActionException {
         MapLocation enemyLoc = MopperFunctions.findEnemyTile(rc);
         Direction dir = null;                                               // placeholder direction variable - determine where to move the bot
 
-        if (enemyLoc == null) {                                             // no enemy robot or enemy paint tile found in vision radius, move randomly
-            MopperFunctions.moveTowardEnemyTile(rc, null);                              // move randomly
+        if (enemyLoc == null) { 
+            dir = directions[rng.nextInt(directions.length)];                                            // no enemy robot or enemy paint tile found in vision radius, move randomly
+            MopperFunctions.moveTowardEnemyTile(rc, null, dir);                              // move randomly
         } else {                                                            // found an enemy tile - move toward it and attack adjacent enemies
             dir = rc.getLocation().directionTo(enemyLoc);                   // get the direction toward the enemy tile
 
@@ -244,14 +245,16 @@ public static void runSoldier(RobotController rc) throws GameActionException {
                         }
                     } else {                                                // enemy bot is a tower or bot is an ally
                         // move randomly
-                        MopperFunctions.moveTowardEnemyTile(rc, null);                  // move randomly
+                        dir = directions[rng.nextInt(directions.length)];
+                        MopperFunctions.moveTowardEnemyTile(rc, null, dir);                  // move randomly
                     }
                 } else {                                                    // no enemy bot found, move toward enemy loc
                     MopperFunctions.attackEnemyTile(rc, enemyLoc);                          // standard mopper attack
                 }
             } else {
                 // at this point, the enemy tile is not adjacent to the current location
-                MopperFunctions.moveTowardEnemyTile(rc, dir);                               // move toward the enemy tile
+                
+                MopperFunctions.moveTowardEnemyTile(rc, dir, null);                               // move toward the enemy tile
             }
 
         }
