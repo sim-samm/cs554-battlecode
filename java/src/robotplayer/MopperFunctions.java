@@ -1,7 +1,5 @@
 package robotplayer;
 
-import java.util.Random;
-
 // Battlecode stuff
 import battlecode.common.*;
 
