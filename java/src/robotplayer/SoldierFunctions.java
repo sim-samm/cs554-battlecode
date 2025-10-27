@@ -5,18 +5,6 @@ import battlecode.common.*;
 
 public class SoldierFunctions {
 
-            /** Array containing all the possible movement directions. */
-    static final Direction[] directions = {
-        Direction.NORTH,
-        Direction.NORTHEAST,
-        Direction.EAST,
-        Direction.SOUTHEAST,
-        Direction.SOUTH,
-        Direction.SOUTHWEST,
-        Direction.WEST,
-        Direction.NORTHWEST,
-    };
-
 
     /** Here goes 2 new function for the soldier: 
      * One is called moveToObjective,
@@ -28,7 +16,7 @@ public class SoldierFunctions {
      * The purpose for this function is let the soldier robot to make smart move toward to target
      * instead of doing a random movement.
     */
-    public static void moveToObjective(RobotController rc, MapLocation target ) throws GameActionException{
+    public static void moveToObjective(RobotController rc, MapLocation target, Direction[] directions ) throws GameActionException{
         MapLocation currentLoc = rc.getLocation();
         // begin of test
         System.out.println("moveToObjective called. Current: " + currentLoc + ", Target: " + target);

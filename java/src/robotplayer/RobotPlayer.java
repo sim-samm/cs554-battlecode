@@ -163,7 +163,7 @@ public static void runSoldier(RobotController rc) throws GameActionException {
     if (curRuin != null) {
         MapLocation targetLoc = curRuin.getMapLocation();
         // NEW: Use smart movement to approach the ruin
-        SoldierFunctions.moveToObjective(rc, targetLoc);
+        SoldierFunctions.moveToObjective(rc, targetLoc, directions);
 
         // Mark the pattern we need to draw to build a tower here if we haven't already.
         MapLocation shouldBeMarked = curRuin.getMapLocation().subtract(rc.getLocation().directionTo(targetLoc));
