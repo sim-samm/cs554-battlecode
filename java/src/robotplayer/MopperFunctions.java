@@ -1,28 +1,11 @@
 package robotplayer;
 
-import java.util.Random;
-
 // Battlecode stuff
 import battlecode.common.*;
 
 public class MopperFunctions {
     static final int MOVEMENT_COOLDOWN_LIMIT = 10;
     static final int ATTACK_COOLDOWN_LIMIT = 10;
-
-    static final Random rng = new Random(6147);
-
-
-        /** Array containing all the possible movement directions. */
-    static final Direction[] directions = {
-        Direction.NORTH,
-        Direction.NORTHEAST,
-        Direction.EAST,
-        Direction.SOUTHEAST,
-        Direction.SOUTH,
-        Direction.SOUTHWEST,
-        Direction.WEST,
-        Direction.NORTHWEST,
-    };
         /*
      * Find the nearest tile with enemy paint and return its location
      * Otherwise, return the location of an enemy robot or no location (move randomly)
@@ -71,7 +54,11 @@ public class MopperFunctions {
      * Move randomly if no enemies are found.
      * Ensure cooldown conditions are respected.
      */
-    public static void moveTowardEnemyTile(RobotController rc, Direction dir) throws GameActionException {
+    public static void moveTowardEnemyTile(RobotController rc, Direction dir, Direction randomDir) throws GameActionException {
+
+        // Define a local variable storing the direction to move in
+        Direction moveTo = null;
+
         // check the robot's movement cooldown
         // if it is too high, return
         if (rc.getMovementCooldownTurns() >= MOVEMENT_COOLDOWN_LIMIT) {
@@ -84,13 +71,16 @@ public class MopperFunctions {
         }
 
         // if direction is null, use a random direction
+        // otherwise, use the specified direction
         if (dir == null) {
-            dir = directions[rng.nextInt(directions.length)];
+            moveTo = randomDir;
+        } else {
+            moveTo = dir;
         }
 
         // move if allowed
-        if (rc.canMove(dir)) {
-            rc.move(dir);
+        if (rc.canMove(moveTo)) {
+            rc.move(moveTo);
         }
     }
 
