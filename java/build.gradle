@@ -36,6 +36,25 @@ sourceSets {
   }
 }
 
+//////// JaCoCo configuration ////////
+apply plugin: 'jacoco'
+
+jacoco {
+  toolVersion = "0.8.10"
+}
+
+test {
+  useJUnit() // ensure JUnit 4 runner
+  finalizedBy jacocoTestReport // report is always generated after tests run
+}
+
+jacocoTestReport {
+  dependsOn test // tests are required to run before generating the report
+  reports {
+    xml.required = true
+    html.required = true
+  }
+}
 
 //////// IDE configuration ////////
 
@@ -94,8 +113,8 @@ static String[] getVersionsFromWeb(boolean onSaturn) {
 }
 
 task version {
-  description 'Outputs the currently installed version of Battlecode.'
-  group 'battlecode'
+  description = 'Outputs the currently installed version of Battlecode.'
+  group = 'battlecode'
   doLast {
     logger.quiet("Currently configured engine version: " + versions.battlecodeEngine)
     logger.quiet("Currently configured client version: " + versions.battlecodeClient)
@@ -103,8 +122,8 @@ task version {
 }
 
 task checkNewVersion {
-  description 'Checks for a newer version of Battlecode.'
-  group 'battlecode'
+  description = 'Checks for a newer version of Battlecode.'
+  group = 'battlecode'
   doLast {
     def vers = getVersionsFromWeb((project.findProperty("onSaturn") ?: "false").toBoolean())
     def engineVersion = vers[0] ?: versions.battlecodeEngine
@@ -123,8 +142,8 @@ task checkNewVersion {
 }
 
 task update {
-  description 'Updates configurations to use the latest available version of Battlecode.'
-  group 'battlecode'
+  description = 'Updates configurations to use the latest available version of Battlecode.'
+  group = 'battlecode'
   doLast {
     def vers = getVersionsFromWeb((project.findProperty("onSaturn") ?: "false").toBoolean())
     if (vers[0] == null || vers[1] == null) {
@@ -169,7 +188,7 @@ if ((project.findProperty("onSaturn") ?: "false").toBoolean()) {
   // Public Battlecode distribution.
   repositories {
     maven {
-      url "https://releases.battlecode.org/maven"
+      url = "https://releases.battlecode.org/maven"
       content {
         includeGroup 'org.battlecode'
       }
@@ -204,17 +223,17 @@ def clientType = project.findProperty("compatibilityClient").toBoolean()
                     : "tauri"
 
 dependencies {
-  testImplementation group: 'junit', name: 'junit', version: '4.13.2'
+  testImplementation "junit:junit:4.13.2"
 
   // The Battlecode engine.
-  implementation group: 'org.battlecode', name: 'battlecode25-java', version: versions.battlecodeEngine
+  implementation "org.battlecode:battlecode25-java:3.1.0"
 
   // The Battlecode client.
-  client group: 'org.battlecode', name: clientName + clientType, version: versions.battlecodeClient
+  client "org.battlecode:battlecode25-client-mac-tauri:3.1.0"
 
   // Scala
-  implementation group: 'org.scala-lang', name: 'scala-library', version: '2.11.7'
-  testImplementation group: 'org.scalatest', name: 'scalatest_2.11', version: '3.0.0'
+  implementation "org.scala-lang:scala-library:2.11.7"
+  testImplementation "org.scalatest:scalatest_2.11:3.0.0"
 }
 
 
@@ -230,8 +249,8 @@ if (arch32) {
 // Add the unpackClient task, but only do it when we are not on the server
 if (!(project.findProperty("onSaturn") ?: "false").toBoolean()) {
   task unpackClient(type: Copy) {
-    description 'Downloads the client.'
-    group 'battlecode'
+    description = 'Downloads the client.'
+    group = 'battlecode'
 
     dependsOn configurations.client
     finalizedBy checkNewVersion
@@ -245,14 +264,14 @@ if (!(project.findProperty("onSaturn") ?: "false").toBoolean()) {
   }
 
   build.configure {
-    group 'battlecode'
+    group = 'battlecode'
     dependsOn unpackClient
   }
 }
 
 task verify(type: JavaExec) {
-  description 'Runs basic verifications that a package is valid.'
-  group 'battlecode'
+  description = 'Runs basic verifications that a package is valid.'
+  group = 'battlecode'
   dependsOn build
 
   mainClass = 'battlecode.instrumenter.Verifier'
@@ -278,8 +297,8 @@ def defaultReplayName = truncateString(project.property('teamA') + '-vs-' + proj
 def defaultReplayFile = 'matches/' + defaultReplayName + '.bc25'
 
 task run(type: JavaExec) {
-  description 'Runs a match without starting the client.'
-  group 'battlecode'
+  description = 'Runs a match without starting the client.'
+  group = 'battlecode'
   dependsOn build
 
   mainClass = 'battlecode.server.Main'
@@ -316,8 +335,8 @@ task run(type: JavaExec) {
 //////// Informational ////////
 
 task listPlayers {
-  description 'Lists all available players.'
-  group 'battlecode'
+  description = 'Lists all available players.'
+  group = 'battlecode'
 
   doLast {
     sourceSets.main.allSource.each {
@@ -333,8 +352,8 @@ task listPlayers {
 }
 
 task listMaps {
-  description 'Lists all available maps.'
-  group 'battlecode'
+  description = 'Lists all available maps.'
+  group = 'battlecode'
 
   doLast {
     sourceSets.main.compileClasspath.each {
@@ -357,8 +376,8 @@ task listMaps {
 //////// Submitting ////////
 
 task zipForSubmit(type: Zip) {
-  description 'Produce a zip file for submission.'
-  group 'battlecode'
+  description = 'Produce a zip file for submission.'
+  group = 'battlecode'
 
   archiveFileName = 'submission.zip'
   destinationDirectory = project.projectDir
