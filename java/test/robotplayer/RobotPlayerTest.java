@@ -16,5 +16,13 @@ public class RobotPlayerTest {
     /*
      * Tests TBD
      */
+    @Test
+    public void testSpawn() {
+        assertEquals(50, RobotPlayer.hp);
+        assertEquals(100, RobotPlayer.paintCapacity);
+        assertEquals(100, RobotPlayer.paintCost);
+        assertEquals(300, RobotPlayer.moneyCost);
+        
+    }
 
 }
