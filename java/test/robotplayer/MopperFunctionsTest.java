@@ -1,6 +1,8 @@
 package robotplayer;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+
 import org.junit.Test;
 
 public class MopperFunctionsTest {
@@ -13,5 +15,12 @@ public class MopperFunctionsTest {
     public void testConstants() {
         assertEquals(10, MopperFunctions.ATTACK_COOLDOWN_LIMIT);
         assertEquals(10, MopperFunctions.MOVEMENT_COOLDOWN_LIMIT);
+    }
+
+
+    @Test
+    public void testMopperFunctionsNotNull() {
+        MopperFunctions func = new MopperFunctions();
+        assertNotNull(func);
     }
 }
