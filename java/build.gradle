@@ -224,6 +224,7 @@ def clientType = project.findProperty("compatibilityClient").toBoolean()
 
 dependencies {
   testImplementation "junit:junit:4.13.2"
+  testImplementation "org.mockito:mockito-core:5.11.0"
 
   // The Battlecode engine.
   implementation "org.battlecode:battlecode25-java:3.1.0"
