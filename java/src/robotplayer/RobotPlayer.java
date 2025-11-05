@@ -21,6 +21,19 @@ public class RobotPlayer {
      */
     static int turnCount = 0;
 
+    /**
+     * Counter to track which robot type to spawn next in round-robin fashion.
+     * 0 = SOLDIER, 1 = MOPPER, 2 = SPLASHER
+     * Note: This is per-tower, but we'll use messages to coordinate globally
+     */
+    static int spawnIndex = 0;
+    
+    /**
+     * Global spawn counter tracked via messages.
+     * Towers broadcast the next spawn index after building.
+     */
+    static int globalSpawnCounter = -1;
+
     /*
      * STATS for the mopper
      */
@@ -66,10 +79,9 @@ public class RobotPlayer {
     public static void run(RobotController rc) throws GameActionException {
         // Hello world! Standard output is very useful for debugging.
         // Everything you say here will be directly viewable in your terminal when you run a match!
-        //System.out.println("Mopper: I'm alive");
 
         // You can also use indicators to save debug notes in replays.
-        rc.setIndicatorString("Mopper is active and ready to mop up the field!");
+        //rc.setIndicatorString("Mopper is active and ready to mop up the field!");
 
         while (true) {
             // This code runs during the entire lifespan of the robot, which is why it is in an infinite
@@ -116,32 +128,172 @@ public class RobotPlayer {
     }
 
     /**
+     * Calculate the next spawn index from the global counter.
+     * @param globalCounter The global spawn counter
+     * @return The spawn index (0, 1, or 2)
+     */
+    public static int calculateNextSpawnIndex(int globalCounter) {
+        return globalCounter % 3;
+    }
+
+    /**
+     * Get the UnitType for a given spawn index.
+     * Mapping: 0 = SPLASHER, 1 = SOLDIER, 2 = MOPPER
+     * @param spawnIndex The spawn index (0, 1, or 2)
+     * @return The UnitType corresponding to the spawn index
+     */
+    public static UnitType getUnitTypeForSpawnIndex(int spawnIndex) {
+        switch (spawnIndex) {
+            case 0:
+                return UnitType.SPLASHER;
+            case 1:
+                return UnitType.SOLDIER;
+            case 2:
+                return UnitType.MOPPER;
+            default:
+                // Should not happen, but return SPLASHER as default
+                return UnitType.SPLASHER;
+        }
+    }
+
+    /**
+     * Get the name string for a given spawn index.
+     * @param spawnIndex The spawn index (0, 1, or 2)
+     * @return The name string for the spawn index
+     */
+    private static String getTypeNameForSpawnIndex(int spawnIndex) {
+        switch (spawnIndex) {
+            case 0:
+                return "SPLASHER";
+            case 1:
+                return "SOLDIER";
+            case 2:
+                return "MOPPER";
+            default:
+                return "UNKNOWN";
+        }
+    }
+
+    /**
      * Run a single turn for towers.
      * This code is wrapped inside the infinite loop in run(), so it is called once per turn.
      */
     public static void runTower(RobotController rc) throws GameActionException{
-        // Pick a direction to build in.
-        Direction dir = directions[rng.nextInt(directions.length)];
-        MapLocation nextLoc = rc.getLocation().add(dir);
-        // Pick a random robot type to build.
-        int robotType = rng.nextInt(3);
-        if (robotType == 0 && rc.canBuildRobot(UnitType.SOLDIER, nextLoc)){
-            rc.buildRobot(UnitType.SOLDIER, nextLoc);
-            System.out.println("BUILT A SOLDIER");
+        // Try multiple directions to find a valid build location
+        boolean built = false;
+        
+        // Log tower status occasionally for debugging
+        if (turnCount % 20 == 0) {
+            System.out.println("Tower paint: " + rc.getPaint() + ", Action ready: " + rc.isActionReady());
         }
-        else if (robotType == 1 && rc.canBuildRobot(UnitType.MOPPER, nextLoc)){
-            rc.buildRobot(UnitType.MOPPER, nextLoc);
-            System.out.println("BUILT A MOPPER");
-        }
-        else if (robotType == 2 && rc.canBuildRobot(UnitType.SPLASHER, nextLoc)){
-            rc.buildRobot(UnitType.SPLASHER, nextLoc);
-            System.out.println("BUILT A SPLASHER");
-        }
-
-        // Read incoming messages
+        
+        // Read messages to get global spawn counter from other towers
         Message[] messages = rc.readMessages(-1);
+        int maxCounterFromMessages = -1;
         for (Message m : messages) {
-            System.out.println("Tower received message: '#" + m.getSenderID() + " " + m.getBytes());
+            // Messages with values 0-999 are global spawn counter updates
+            int msgValue = m.getBytes();
+            if (msgValue >= 0 && msgValue < 1000) {
+                if (msgValue > maxCounterFromMessages) {
+                    maxCounterFromMessages = msgValue;
+                }
+            }
+        }
+        
+        // Use location-based offset to ensure different towers spawn different types on same round
+        // This creates a distributed round-robin pattern across towers
+        MapLocation towerLoc = rc.getLocation();
+        // Use a better hash function to ensure different towers get different offsets
+        // Multiply by larger primes to reduce collisions
+        int locationHash = ((towerLoc.x * 73856093) ^ (towerLoc.y * 19349663)) % 3;
+        if (locationHash < 0) locationHash = -locationHash; // Ensure positive
+        int roundNum = rc.getRoundNum();
+        
+        // Always use location-based offset to prevent all towers from syncing to same counter
+        // This ensures different towers spawn different types on the same round
+        // Strategy: Use round number * 3 to advance base counter, then add location offset
+        // This creates a distributed round-robin where each tower maintains its own sequence
+        int towerOffset = locationHash; // Each tower gets a unique offset (0, 1, or 2)
+        
+        // Determine base counter
+        if (maxCounterFromMessages >= 0) {
+            // We have messages - use the maximum counter, but round to nearest multiple of 3
+            // Then add location offset to maintain diversity
+            int messageBase = (maxCounterFromMessages / 3) * 3;
+            int roundBase = roundNum * 3;
+            int baseCounter = Math.max(messageBase, roundBase);
+            spawnIndex = calculateNextSpawnIndex(baseCounter + towerOffset);
+            globalSpawnCounter = baseCounter + towerOffset;
+        } else if (globalSpawnCounter >= 0) {
+            // We have a previous counter - use it (it already includes location offset)
+            // Just recalculate spawn index from it
+            spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
+        } else {
+            // First spawn - use round number + location offset
+            int baseCounter = roundNum * 3;
+            spawnIndex = calculateNextSpawnIndex(baseCounter + towerOffset);
+            globalSpawnCounter = baseCounter + towerOffset;
+        }
+        
+        // Round-robin spawning: try to build each robot type in sequence
+        // 0 = SPLASHER, 1 = SOLDIER, 2 = MOPPER
+        // Try up to 3 types (one full cycle) to find one we can afford/build
+        for (int typeAttempt = 0; typeAttempt < 3 && !built; typeAttempt++) {
+            UnitType typeToBuild = getUnitTypeForSpawnIndex(spawnIndex);
+            String typeName = getTypeNameForSpawnIndex(spawnIndex);
+            
+            // Try all 8 directions to find a valid build spot for this type
+            boolean canBuildThisType = false;
+            for (int i = 0; i < directions.length && !built; i++) {
+                Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+                MapLocation nextLoc = rc.getLocation().add(dir);
+                
+                // Check if location is on the map and passable
+                if (!rc.onTheMap(nextLoc)) {
+                    continue;
+                }
+                
+                // Try to build the current robot type
+                if (rc.canBuildRobot(typeToBuild, nextLoc)) {
+                    rc.buildRobot(typeToBuild, nextLoc);
+                    System.out.println("BUILT A " + typeName + " at " + nextLoc + " (round-robin index: " + spawnIndex + ", global counter: " + globalSpawnCounter + ")");
+                    built = true;
+                    canBuildThisType = true;
+                    
+                    // Increment global counter for this tower (maintains location offset)
+                    // Each tower tracks its own counter, preventing synchronization
+                    globalSpawnCounter = (globalSpawnCounter + 1) % 1000;
+                    spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
+                    
+                    // Broadcast updated counter to all nearby towers
+                    RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
+                    for (RobotInfo tower : nearbyTowers) {
+                        if (tower.type == UnitType.LEVEL_ONE_PAINT_TOWER || 
+                            tower.type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                            tower.type == UnitType.LEVEL_THREE_PAINT_TOWER) {
+                            if (rc.canSendMessage(tower.location, globalSpawnCounter)) {
+                                rc.sendMessage(tower.location, globalSpawnCounter);
+                            }
+                        }
+                    }
+                    
+                    break; // Exit the direction loop since we successfully built
+                }
+            }
+            
+            // If we couldn't build this type at any location, move to next type
+            if (!canBuildThisType) {
+                spawnIndex = (spawnIndex + 1) % 3;
+                // Only log failures occasionally to avoid memory issues
+                if (turnCount % 10 == 0) {
+                    System.out.println("Cannot build " + typeName + " - Paint: " + rc.getPaint() + 
+                                     ", Action ready: " + rc.isActionReady() + ", trying next type");
+                }
+            }
+        }
+        
+        if (!built && turnCount % 50 == 0) {
+            System.out.println("Failed to build any robot this turn (next type: " + spawnIndex + ")");
         }
 
         // TODO: can we attack other bots?
