@@ -15,29 +15,65 @@ public class SoldierFunctions {
     /** New Soldier Function 1: moveToObjective
      * The purpose for this function is let the soldier robot to make smart move toward to target
      * instead of doing a random movement.
-    */
+     * 
+     * Implements Bug Zero style obstacle evasion:
+     * - Attempts to move directly toward target (D_Goal)
+     * - If blocked, rotates 45 degrees to find adjacent evasion direction (D_Evasion)
+     * - Executes one-step evasion, then re-attempts goal direction next turn
+     */
     public static void moveToObjective(RobotController rc, MapLocation target, Direction[] directions ) throws GameActionException{
+        // Check if movement is ready (cooldown check)
+        if (!rc.isMovementReady()) {
+            return;
+        }
+        
         MapLocation currentLoc = rc.getLocation();
         // begin of test
         System.out.println("moveToObjective called. Current: " + currentLoc + ", Target: " + target);
         //end of test
+        
+        // Precondition: Already at the target location
         if (currentLoc.equals(target)) {
-        // Already at the target location
-        //start test
-        System.out.println("Already at target location: " + target);
-        //end test
-        return;
+            //start test
+            System.out.println("Already at target location: " + target);
+            //end test
+            return;
         }
-        //else, try to move directly toward the target
+        
+        // Step 1 & 2: Attempt to move directly toward the target (D_Goal)
         Direction dir = currentLoc.directionTo(target); 
         if (rc.canMove(dir)) {
-            //B_test
+            // Moving directly toward target in direction: D_Goal
             System.out.println("Moving directly toward target in direction: " + dir);
-            //end_test
             rc.move(dir);
             return;
         }
-        // If blocked, try all directions and picks the one that gets closest to the target and is not blocked.
+        
+        // Step 2: System confirms D_Goal movement is blocked
+        // Step 3: Initiate obstacle evasion by checking an adjacent direction (D_Evasion)
+        // Rotate 45 degrees left to find adjacent evasion direction
+        Direction evasionDir = dir.rotateLeft();
+        
+        // Step 4: Check if D_Evasion movement is possible
+        if (rc.canMove(evasionDir)) {
+            // Step 5: Execute the evasion move
+            System.out.println("Obstacle detected. Executing one-step evasion in direction: " + evasionDir);
+            rc.move(evasionDir);
+            // Step 6: Movement executed and cooldown applied by Battlecode engine
+            // Step 7: Next turn will re-attempt D_Goal (natural flow - moveToObjective called each turn)
+            return;
+        }
+        
+        // If left rotation is blocked, try right rotation (45 degrees right)
+        evasionDir = dir.rotateRight();
+        if (rc.canMove(evasionDir)) {
+            System.out.println("Obstacle detected. Executing one-step evasion in direction: " + evasionDir);
+            rc.move(evasionDir);
+            return;
+        }
+        
+        // If both adjacent directions are blocked, fall back to best alternative direction
+        // This handles edge cases where immediate evasion isn't possible
         int bestDist = currentLoc.distanceSquaredTo(target);
         Direction bestDir = null;
         for (Direction altDir : directions) {
@@ -49,14 +85,12 @@ public class SoldierFunctions {
             }
         }
         if (bestDir != null) {
-            //B_test
-            System.out.println("Obstacle detected. Moving in alternative direction: " + bestDir);
-            //end_test 
+            System.out.println("Both adjacent directions blocked. Moving in best alternative direction: " + bestDir);
             rc.move(bestDir);
-        }  else{
+        } else {
             System.out.println("No valid move found this turn.");
         }
-    // If no move is possible, do nothing this turn
+        // If no move is possible, do nothing this turn
     }
 
     /** New Soldier Function 2: attackNearestEnemy
