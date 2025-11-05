@@ -349,15 +349,10 @@ public static void runSoldier(RobotController rc) throws GameActionException {
                     rc.attack(patternTile.getMapLocation(), useSecondaryColor);
             }
         }
-        // Complete the ruin if we can.
-        if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) {
-            rc.completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
-            rc.setTimelineMarker("Tower built", 0, 255, 0);
-            System.out.println("Built a tower at " + targetLoc + "!");
-            
-            // NEW: Broadcast "Save Chips" signal if needed
-            SoldierFunctions.broadcastSaveChipsSignal(rc);
-        }
+        // NEW: Monitor chips and complete tower when painting is complete and chips >= 1000.
+        // This continuously polls rc.getChips() after painting is complete to know the precise
+        // moment the team has 1000 chips required for finalization.
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
     } else {
         // NEW: If no ruin, prioritize enemy engagement
         SoldierFunctions.attackNearestEnemy(rc);

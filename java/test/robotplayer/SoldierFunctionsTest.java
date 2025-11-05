@@ -814,5 +814,307 @@ public class SoldierFunctionsTest {
         // Verify sendMessage was NOT called
         verify(rc, never()).sendMessage(any(MapLocation.class), anyInt());
     }
+
+    // =====================================================================================================
+    // Tests for Chip Monitoring After Painting Completion
+    // =====================================================================================================
+
+    /**
+     * Helper method to create a mock MapInfo with mark and paint.
+     * With mockito-inline, we can mock final classes and fields.
+     */
+    private MapInfo createMockMapInfo(MapLocation location, PaintType mark, PaintType paint) {
+        MapInfo mapInfo = mock(MapInfo.class, withSettings().lenient());
+        when(mapInfo.getMapLocation()).thenReturn(location);
+        when(mapInfo.getMark()).thenReturn(mark);
+        when(mapInfo.getPaint()).thenReturn(paint);
+        return mapInfo;
+    }
+
+    /**
+     * Test: isPaintingComplete_ReturnsTrueWhenAllTilesMatch
+     * Verifies that isPaintingComplete() returns true when all pattern tiles have paint matching their marks.
+     */
+    @Test
+    public void testIsPaintingComplete_ReturnsTrueWhenAllTilesMatch() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Create mock MapInfo array where all marked tiles have matching paint
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY),
+            createMockMapInfo(new MapLocation(11, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(9, 10), PaintType.EMPTY, PaintType.EMPTY),
+            createMockMapInfo(new MapLocation(10, 10), PaintType.EMPTY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(11, 10), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(9, 11), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY),
+            createMockMapInfo(new MapLocation(10, 11), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(11, 11), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY)
+        };
+        
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Call the method
+        boolean result = SoldierFunctions.isPaintingComplete(rc, targetLoc);
+        
+        // Verify it returns true (all marked tiles have matching paint)
+        assertTrue("isPaintingComplete should return true when all tiles match", result);
+        
+        // Verify senseNearbyMapInfos was called
+        verify(rc, times(1)).senseNearbyMapInfos(targetLoc, 8);
+    }
+
+    /**
+     * Test: isPaintingComplete_ReturnsFalseWhenTilesNeedPainting
+     * Verifies that isPaintingComplete() returns false when some pattern tiles have mismatched paint.
+     */
+    @Test
+    public void testIsPaintingComplete_ReturnsFalseWhenTilesNeedPainting() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Create mock MapInfo array where some tiles have mismatched paint
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_PRIMARY), // MISMATCH
+            createMockMapInfo(new MapLocation(11, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(9, 10), PaintType.EMPTY, PaintType.EMPTY),
+            createMockMapInfo(new MapLocation(10, 10), PaintType.EMPTY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(11, 10), PaintType.ALLY_PRIMARY, PaintType.ALLY_SECONDARY) // MISMATCH
+        };
+        
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Call the method
+        boolean result = SoldierFunctions.isPaintingComplete(rc, targetLoc);
+        
+        // Verify it returns false (some tiles need painting)
+        assertFalse("isPaintingComplete should return false when tiles need painting", result);
+        
+        // Verify senseNearbyMapInfos was called
+        verify(rc, times(1)).senseNearbyMapInfos(targetLoc, 8);
+    }
+
+    /**
+     * Test: isPaintingComplete_ReturnsFalseWhenNoPatternMarked
+     * Verifies that isPaintingComplete() returns false when no pattern is marked (all marks are EMPTY).
+     */
+    @Test
+    public void testIsPaintingComplete_ReturnsFalseWhenNoPatternMarked() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Create mock MapInfo array where all marks are EMPTY (no pattern marked)
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.EMPTY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.EMPTY, PaintType.ALLY_SECONDARY),
+            createMockMapInfo(new MapLocation(11, 9), PaintType.EMPTY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(9, 10), PaintType.EMPTY, PaintType.EMPTY),
+            createMockMapInfo(new MapLocation(10, 10), PaintType.EMPTY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(11, 10), PaintType.EMPTY, PaintType.ALLY_SECONDARY)
+        };
+        
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Call the method
+        boolean result = SoldierFunctions.isPaintingComplete(rc, targetLoc);
+        
+        // Verify it returns false (no pattern is marked)
+        assertFalse("isPaintingComplete should return false when no pattern is marked", result);
+        
+        // Verify senseNearbyMapInfos was called
+        verify(rc, times(1)).senseNearbyMapInfos(targetLoc, 8);
+    }
+
+    /**
+     * Test: monitorChipsAndCompleteTower_CallsCompleteWhenChipsAbove1000
+     * Verifies that monitorChipsAndCompleteTower() calls completeTowerPattern() when painting is complete AND chips >= 1000.
+     */
+    @Test
+    public void testMonitorChipsAndCompleteTower_CallsCompleteWhenChipsAbove1000() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Mock painting is complete (all tiles match)
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY),
+            createMockMapInfo(new MapLocation(11, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY)
+        };
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Mock chips >= 1000 (called twice: once in monitorChipsAndCompleteTower, once in broadcastSaveChipsSignal)
+        when(rc.getChips()).thenReturn(1500, 1500);
+        
+        // Mock canCompleteTowerPattern returns true
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(true);
+        
+        // Mock findNearestTower for broadcastSaveChipsSignal (no towers nearby)
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Call the method
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
+        
+        // Verify completeTowerPattern was called
+        verify(rc, times(1)).completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+        // Verify getChips was called twice: once in monitorChipsAndCompleteTower, once in broadcastSaveChipsSignal
+        verify(rc, times(2)).getChips();
+    }
+
+    /**
+     * Test: monitorChipsAndCompleteTower_DoesNotCallCompleteWhenChipsBelow1000
+     * Verifies that monitorChipsAndCompleteTower() does NOT call completeTowerPattern() when chips < 1000.
+     */
+    @Test
+    public void testMonitorChipsAndCompleteTower_DoesNotCallCompleteWhenChipsBelow1000() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Mock painting is complete (all tiles match)
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY),
+            createMockMapInfo(new MapLocation(11, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY)
+        };
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Mock chips < 1000
+        when(rc.getChips()).thenReturn(500);
+        
+        // Call the method
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
+        
+        // Verify completeTowerPattern was NOT called
+        verify(rc, never()).completeTowerPattern(any(UnitType.class), any(MapLocation.class));
+        verify(rc, times(1)).getChips();
+    }
+
+    /**
+     * Test: monitorChipsAndCompleteTower_DoesNotCallCompleteWhenPaintingIncomplete
+     * Verifies that monitorChipsAndCompleteTower() does NOT call completeTowerPattern() when painting is incomplete, even if chips >= 1000.
+     */
+    @Test
+    public void testMonitorChipsAndCompleteTower_DoesNotCallCompleteWhenPaintingIncomplete() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Mock painting is incomplete (some tiles don't match)
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_PRIMARY), // MISMATCH
+            createMockMapInfo(new MapLocation(11, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY)
+        };
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Mock chips >= 1000
+        when(rc.getChips()).thenReturn(1500);
+        
+        // Call the method
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
+        
+        // Verify completeTowerPattern was NOT called (painting incomplete)
+        verify(rc, never()).completeTowerPattern(any(UnitType.class), any(MapLocation.class));
+        verify(rc, never()).getChips();
+    }
+
+    /**
+     * Test: monitorChipsAndCompleteTower_ContinuouslyPollsChips
+     * Verifies that monitorChipsAndCompleteTower() calls getChips() every turn after painting is complete.
+     */
+    @Test
+    public void testMonitorChipsAndCompleteTower_ContinuouslyPollsChips() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Mock painting is complete (all tiles match) - returns same value for all 3 turns
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY),
+            createMockMapInfo(new MapLocation(11, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY)
+        };
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles, patternTiles, patternTiles);
+        
+        // Mock chips progression: 500, then 800, then 1200 (and 1200 again for broadcastSaveChipsSignal on turn 3)
+        when(rc.getChips()).thenReturn(500, 800, 1200, 1200);
+        
+        // Mock canCompleteTowerPattern: false on turn 1 (chips < 1000), false on turn 2 (chips < 1000), true on turn 3 (chips >= 1000)
+        // Note: canCompleteTowerPattern is only called when chips >= 1000, so only called once on turn 3
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(true);
+        
+        // Mock findNearestTower for broadcastSaveChipsSignal (no towers nearby)
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Call the method multiple times simulating multiple turns
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc); // Turn 1: chips = 500
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc); // Turn 2: chips = 800
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc); // Turn 3: chips = 1200
+        
+        // Verify getChips was called: 3 times in monitorChipsAndCompleteTower + 1 time in broadcastSaveChipsSignal (turn 3)
+        verify(rc, times(4)).getChips();
+        
+        // Verify completeTowerPattern was only called when chips >= 1000 (turn 3)
+        verify(rc, times(1)).completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+    }
+
+    /**
+     * Test: monitorChipsAndCompleteTower_HandlesCanCompleteFalse
+     * Verifies that monitorChipsAndCompleteTower() does NOT call completeTowerPattern() when canCompleteTowerPattern() returns false.
+     */
+    @Test
+    public void testMonitorChipsAndCompleteTower_HandlesCanCompleteFalse() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Mock painting is complete (all tiles match)
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY),
+            createMockMapInfo(new MapLocation(11, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY)
+        };
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Mock chips >= 1000
+        when(rc.getChips()).thenReturn(1500);
+        
+        // Mock canCompleteTowerPattern returns false (e.g., action not ready)
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(false);
+        
+        // Call the method
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
+        
+        // Verify completeTowerPattern was NOT called (canCompleteTowerPattern returned false)
+        verify(rc, never()).completeTowerPattern(any(UnitType.class), any(MapLocation.class));
+        verify(rc, times(1)).getChips();
+        verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+    }
 }
 

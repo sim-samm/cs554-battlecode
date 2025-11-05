@@ -270,4 +270,83 @@ public class SoldierFunctions {
             }
         }
     }
+
+    /** New Soldier Function 6: isPaintingComplete
+     * Checks if all pattern tiles have paint matching their marks.
+     * Returns true only if all marked tiles (non-EMPTY marks) have matching paint.
+     * Returns false if any marked tile has mismatched paint or no pattern is marked.
+     * 
+     * @param rc The RobotController instance
+     * @param targetLoc The target location of the tower pattern
+     * @return true if all marked tiles have matching paint, false otherwise
+     */
+    public static boolean isPaintingComplete(RobotController rc, MapLocation targetLoc) throws GameActionException {
+        // Get all tiles in the pattern radius (8 tiles from targetLoc)
+        MapInfo[] patternTiles = rc.senseNearbyMapInfos(targetLoc, 8);
+        
+        // Track if we found any marked tiles
+        boolean foundMarkedTile = false;
+        
+        // Check each tile in the pattern
+        for (MapInfo tile : patternTiles) {
+            PaintType mark = tile.getMark();
+            
+            // Skip tiles with no mark (EMPTY)
+            if (mark == PaintType.EMPTY) {
+                continue;
+            }
+            
+            // Found a marked tile
+            foundMarkedTile = true;
+            
+            // Check if the paint matches the mark
+            PaintType paint = tile.getPaint();
+            if (mark != paint) {
+                // Mismatch found - painting is incomplete
+                return false;
+            }
+        }
+        
+        // If we found marked tiles and all matched, painting is complete
+        // If no marked tiles were found, painting is not complete (no pattern marked)
+        return foundMarkedTile;
+    }
+
+    /** New Soldier Function 7: monitorChipsAndCompleteTower
+     * Monitors chip count after painting is complete and calls completeTowerPattern()
+     * only when chips >= 1000 and canCompleteTowerPattern() returns true.
+     * This ensures continuous monitoring of chips until the threshold is met.
+     * 
+     * @param rc The RobotController instance
+     * @param targetLoc The target location of the tower pattern
+     */
+    public static void monitorChipsAndCompleteTower(RobotController rc, MapLocation targetLoc) throws GameActionException {
+        // First check if painting is complete
+        if (!isPaintingComplete(rc, targetLoc)) {
+            // Painting is not complete - don't check chips yet
+            return;
+        }
+        
+        // Painting is complete - check chip count
+        int chips = rc.getChips();
+        
+        // Only complete tower if chips >= 1000
+        if (chips >= 1000) {
+            // Check if we can complete the tower pattern
+            if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) {
+                rc.completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+                rc.setTimelineMarker("Tower built", 0, 255, 0);
+                System.out.println("Built a tower at " + targetLoc + "!");
+                
+                // Broadcast "Save Chips" signal if needed
+                broadcastSaveChipsSignal(rc);
+            } else {
+                // Can't complete tower yet (e.g., action not ready)
+                System.out.println("Painting complete, chips >= 1000, but cannot complete tower pattern yet");
+            }
+        } else {
+            // Painting complete but chips < 1000 - continue monitoring
+            System.out.println("Painting complete, but chips (" + chips + ") < 1000. Continuing to monitor...");
+        }
+    }
 }
