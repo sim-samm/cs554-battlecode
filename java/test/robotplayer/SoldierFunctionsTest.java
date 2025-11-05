@@ -1,7 +1,14 @@
 package robotplayer;
 
 import static org.junit.Assert.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.stubbing.Answer;
+
+import battlecode.common.*;
 
 /**
  * Test file for Soldier obstacle detection and evasion functionality.
@@ -545,6 +552,267 @@ public class SoldierFunctionsTest {
         } catch (Exception e) {
             fail("Could not verify all-occupied ruin handling: " + e.getMessage());
         }
+    }
+
+    // =====================================================================================================
+    // Tests for "Save Chips" Broadcast Functionality
+    // =====================================================================================================
+    
+    /**
+     * Helper method to create a mock RobotInfo with fields set via reflection.
+     * With mockito-inline, we can mock final classes and fields.
+     */
+    private RobotInfo createMockRobotInfo(MapLocation location, UnitType type, Team team) {
+        RobotInfo robot = mock(RobotInfo.class, withSettings().lenient());
+        try {
+            // Use reflection to set final fields - mockito-inline allows this
+            java.lang.reflect.Field locationField = RobotInfo.class.getDeclaredField("location");
+            locationField.setAccessible(true);
+            locationField.set(robot, location);
+            
+            java.lang.reflect.Field typeField = RobotInfo.class.getDeclaredField("type");
+            typeField.setAccessible(true);
+            typeField.set(robot, type);
+            
+            java.lang.reflect.Field teamField = RobotInfo.class.getDeclaredField("team");
+            teamField.setAccessible(true);
+            teamField.set(robot, team);
+        } catch (Exception e) {
+            fail("Could not set RobotInfo fields via reflection: " + e.getMessage());
+        }
+        return robot;
+    }
+
+    /**
+     * Test: findNearestTower_ReturnsClosestTower
+     * Verifies that findNearestTower returns the closest tower based on distance squared.
+     */
+    @Test
+    public void testFindNearestTower_ReturnsClosestTower() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock soldier location
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create multiple towers at different distances
+        MapLocation tower1Loc = new MapLocation(15, 15); // distance squared = 50
+        MapLocation tower2Loc = new MapLocation(12, 10); // distance squared = 4 (closest)
+        MapLocation tower3Loc = new MapLocation(20, 20); // distance squared = 200
+        
+        // Create RobotInfo mocks using helper method
+        RobotInfo tower1 = createMockRobotInfo(tower1Loc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo tower2 = createMockRobotInfo(tower2Loc, UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo tower3 = createMockRobotInfo(tower3Loc, UnitType.LEVEL_TWO_DEFENSE_TOWER, Team.A);
+        RobotInfo soldier = createMockRobotInfo(new MapLocation(11, 11), UnitType.SOLDIER, Team.A);
+        
+        RobotInfo[] nearbyRobots = {tower1, tower2, tower3, soldier};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the method
+        RobotInfo nearestTower = SoldierFunctions.findNearestTower(rc);
+        
+        // Verify it returns the closest tower (tower2 at distance squared 4)
+        assertNotNull("Should return a tower", nearestTower);
+        assertEquals("Should return the closest tower", tower2Loc, nearestTower.location);
+    }
+
+    /**
+     * Test: findNearestTower_ReturnsNullWhenNoTowers
+     * Verifies that findNearestTower returns null when no towers are nearby.
+     */
+    @Test
+    public void testFindNearestTower_ReturnsNullWhenNoTowers() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock soldier location
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // No towers nearby, only other robots
+        RobotInfo soldier1 = createMockRobotInfo(new MapLocation(11, 11), UnitType.SOLDIER, Team.A);
+        RobotInfo mopper = createMockRobotInfo(new MapLocation(12, 12), UnitType.MOPPER, Team.A);
+        
+        RobotInfo[] nearbyRobots = {soldier1, mopper};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the method
+        RobotInfo nearestTower = SoldierFunctions.findNearestTower(rc);
+        
+        // Verify it returns null
+        assertNull("Should return null when no towers nearby", nearestTower);
+    }
+
+    /**
+     * Test: broadcastSaveChipsSignal_SendsMessageWhenPatternCompleteAndChipsBelow1000
+     * Verifies that message is sent when pattern is complete and chips < 1000.
+     */
+    @Test
+    public void testBroadcastSaveChipsSignal_SendsMessageWhenPatternCompleteAndChipsBelow1000() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock soldier location
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Mock chips < 1000
+        when(rc.getChips()).thenReturn(500);
+        
+        // Create a nearby tower
+        MapLocation towerLoc = new MapLocation(12, 10);
+        RobotInfo tower = createMockRobotInfo(towerLoc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        
+        RobotInfo[] nearbyRobots = {tower};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Mock canSendMessage and sendMessage
+        when(rc.canSendMessage(towerLoc, 1111)).thenReturn(true);
+        
+        // Call the method
+        SoldierFunctions.broadcastSaveChipsSignal(rc);
+        
+        // Verify sendMessage was called with correct parameters
+        verify(rc, times(1)).sendMessage(towerLoc, 1111);
+    }
+
+    /**
+     * Test: broadcastSaveChipsSignal_NoMessageWhenChipsAbove1000
+     * Verifies that no message is sent when chips >= 1000.
+     */
+    @Test
+    public void testBroadcastSaveChipsSignal_NoMessageWhenChipsAbove1000() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock soldier location
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Mock chips >= 1000
+        when(rc.getChips()).thenReturn(1500);
+        
+        // Create a nearby tower
+        MapLocation towerLoc = new MapLocation(12, 10);
+        RobotInfo tower = createMockRobotInfo(towerLoc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        
+        RobotInfo[] nearbyRobots = {tower};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the method
+        SoldierFunctions.broadcastSaveChipsSignal(rc);
+        
+        // Verify sendMessage was NOT called
+        verify(rc, never()).sendMessage(any(MapLocation.class), anyInt());
+    }
+
+    /**
+     * Test: broadcastSaveChipsSignal_NoMessageWhenNoTowersNearby
+     * Verifies that no message is sent when no towers are nearby.
+     */
+    @Test
+    public void testBroadcastSaveChipsSignal_NoMessageWhenNoTowersNearby() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock soldier location
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Mock chips < 1000
+        when(rc.getChips()).thenReturn(500);
+        
+        // No towers nearby
+        RobotInfo[] nearbyRobots = {};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the method
+        SoldierFunctions.broadcastSaveChipsSignal(rc);
+        
+        // Verify sendMessage was NOT called
+        verify(rc, never()).sendMessage(any(MapLocation.class), anyInt());
+    }
+
+    /**
+     * Test: broadcastSaveChipsSignal_SendsToNearestTower
+     * Verifies that message is sent to the nearest tower when multiple towers exist.
+     */
+    @Test
+    public void testBroadcastSaveChipsSignal_SendsToNearestTower() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock soldier location
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Mock chips < 1000
+        when(rc.getChips()).thenReturn(500);
+        
+        // Create multiple towers at different distances
+        MapLocation tower1Loc = new MapLocation(15, 15); // distance squared = 50
+        MapLocation tower2Loc = new MapLocation(11, 10); // distance squared = 1 (closest)
+        MapLocation tower3Loc = new MapLocation(20, 20); // distance squared = 200
+        
+        RobotInfo tower1 = createMockRobotInfo(tower1Loc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo tower2 = createMockRobotInfo(tower2Loc, UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo tower3 = createMockRobotInfo(tower3Loc, UnitType.LEVEL_TWO_DEFENSE_TOWER, Team.A);
+        
+        RobotInfo[] nearbyRobots = {tower1, tower2, tower3};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Mock canSendMessage for the closest tower
+        when(rc.canSendMessage(tower2Loc, 1111)).thenReturn(true);
+        
+        // Call the method
+        SoldierFunctions.broadcastSaveChipsSignal(rc);
+        
+        // Verify sendMessage was called with the closest tower location
+        verify(rc, times(1)).sendMessage(tower2Loc, 1111);
+        verify(rc, never()).sendMessage(eq(tower1Loc), anyInt());
+        verify(rc, never()).sendMessage(eq(tower3Loc), anyInt());
+    }
+
+    /**
+     * Test: broadcastSaveChipsSignal_NoMessageWhenCannotSendMessage
+     * Verifies that no message is sent when canSendMessage returns false.
+     */
+    @Test
+    public void testBroadcastSaveChipsSignal_NoMessageWhenCannotSendMessage() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock soldier location
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Mock chips < 1000
+        when(rc.getChips()).thenReturn(500);
+        
+        // Create a nearby tower
+        MapLocation towerLoc = new MapLocation(12, 10);
+        RobotInfo tower = createMockRobotInfo(towerLoc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        
+        RobotInfo[] nearbyRobots = {tower};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Mock canSendMessage returns false (e.g., bytecode limit reached)
+        when(rc.canSendMessage(towerLoc, 1111)).thenReturn(false);
+        
+        // Call the method
+        SoldierFunctions.broadcastSaveChipsSignal(rc);
+        
+        // Verify sendMessage was NOT called
+        verify(rc, never()).sendMessage(any(MapLocation.class), anyInt());
     }
 }
 

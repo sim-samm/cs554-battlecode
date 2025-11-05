@@ -198,4 +198,76 @@ public class SoldierFunctions {
             System.out.println("Nearest enemy not in attack range.");
         }
     }
+
+    /** New Soldier Function 4: findNearestTower
+     * Finds the nearest allied tower to the soldier's current location.
+     * Filters for all tower types (Paint, Money, Defense) at all levels (1-3).
+     * Returns the RobotInfo of the closest tower based on distance squared, or null if none found.
+     * 
+     * @param rc The RobotController instance
+     * @return RobotInfo of the closest tower, or null if no towers are nearby
+     */
+    public static RobotInfo findNearestTower(RobotController rc) throws GameActionException {
+        MapLocation myLoc = rc.getLocation();
+        RobotInfo nearestTower = null;
+        int minDistanceSquared = Integer.MAX_VALUE;
+        
+        // Find all nearby allied robots
+        RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
+        
+        // Filter for towers and find the closest one
+        for (RobotInfo robot : nearbyRobots) {
+            UnitType type = robot.type;
+            
+            // Check if this is a tower type
+            boolean isTower = type == UnitType.LEVEL_ONE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                            type == UnitType.LEVEL_THREE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_ONE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_TWO_MONEY_TOWER ||
+                            type == UnitType.LEVEL_THREE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_ONE_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_TWO_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_THREE_DEFENSE_TOWER;
+            
+            if (isTower) {
+                int distanceSquared = myLoc.distanceSquaredTo(robot.location);
+                if (distanceSquared < minDistanceSquared) {
+                    minDistanceSquared = distanceSquared;
+                    nearestTower = robot;
+                }
+            }
+        }
+        
+        return nearestTower;
+    }
+
+    /** New Soldier Function 5: broadcastSaveChipsSignal
+     * Broadcasts a "Save Chips" signal (message value 1111) to the nearest tower
+     * when the team's chips are below 1000 (the cost of a Level 1 Tower).
+     * This signal indicates to towers that they should pause robot production
+     * and save chips for the 1000 chip cost.
+     * 
+     * @param rc The RobotController instance
+     */
+    public static void broadcastSaveChipsSignal(RobotController rc) throws GameActionException {
+        // Check if chips are below threshold (1000 chips = cost of Level 1 Tower)
+        if (rc.getChips() >= 1000) {
+            return; // No need to save chips if we already have enough
+        }
+        
+        // Find the nearest tower
+        RobotInfo nearestTower = findNearestTower(rc);
+        
+        // If a tower is found and we can send a message, send the "Save Chips" signal
+        if (nearestTower != null) {
+            MapLocation towerLoc = nearestTower.location;
+            int saveChipsMessageValue = 1111; // Reserved value for "Save Chips" signal
+            
+            if (rc.canSendMessage(towerLoc, saveChipsMessageValue)) {
+                rc.sendMessage(towerLoc, saveChipsMessageValue);
+                System.out.println("Sent 'Save Chips' signal to tower at " + towerLoc);
+            }
+        }
+    }
 }
