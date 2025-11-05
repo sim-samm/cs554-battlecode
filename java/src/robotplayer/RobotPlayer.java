@@ -354,6 +354,9 @@ public static void runSoldier(RobotController rc) throws GameActionException {
             rc.completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
             rc.setTimelineMarker("Tower built", 0, 255, 0);
             System.out.println("Built a tower at " + targetLoc + "!");
+            
+            // NEW: Broadcast "Save Chips" signal if needed
+            SoldierFunctions.broadcastSaveChipsSignal(rc);
         }
     } else {
         // NEW: If no ruin, prioritize enemy engagement
