@@ -96,37 +96,37 @@ public class RobotPlayer {
                 // different types. Here, we separate the control depending on the UnitType, so we can
                 // use different strategies on different robots. If you wish, you are free to rewrite
                 // this into a different control structure!
-                /*switch (rc.getType()){
+                switch (rc.getType()){
                     case SOLDIER: runSoldier(rc); break; 
                     case MOPPER: runMopper(rc); break;
                     case SPLASHER: runSplasher(rc); break; 
                     default: runTower(rc); break;
                     }
-                }*/
-			switch (rc.getType()){
-    				case SOLDIER: runSoldier(rc); break; 
-    				case MOPPER: runMopper(rc); break;
-    				case SPLASHER: runSplasher(rc); break;
-    				// Defense towers
-    				case LEVEL_ONE_DEFENSE_TOWER:
-    				case LEVEL_TWO_DEFENSE_TOWER:
-    				case LEVEL_THREE_DEFENSE_TOWER:
-        				runDefenseTower(rc);
-        				break;
-    				// Other towers (money and paint)
-    				case LEVEL_ONE_MONEY_TOWER:
-    				case LEVEL_TWO_MONEY_TOWER:
-    				case LEVEL_THREE_MONEY_TOWER:
-    				case LEVEL_ONE_PAINT_TOWER:
-    				case LEVEL_TWO_PAINT_TOWER:
-    				case LEVEL_THREE_PAINT_TOWER:
-        				runResourceTower(rc);
-        				break;
-    				default: 
-        				runTower(rc); 
-        				break;
-			}
-		}
+                //}
+			// switch (rc.getType()){
+    		// 		case SOLDIER: runSoldier(rc); break; 
+    		// 		case MOPPER: runMopper(rc); break;
+    		// 		case SPLASHER: runSplasher(rc); break;
+    		// 		// Defense towers
+    		// 		case LEVEL_ONE_DEFENSE_TOWER:
+    		// 		case LEVEL_TWO_DEFENSE_TOWER:
+    		// 		case LEVEL_THREE_DEFENSE_TOWER:
+        	// 			runDefenseTower(rc);
+        	// 			break;
+    		// 		// Other towers (money and paint)
+    		// 		case LEVEL_ONE_MONEY_TOWER:
+    		// 		case LEVEL_TWO_MONEY_TOWER:
+    		// 		case LEVEL_THREE_MONEY_TOWER:
+    		// 		case LEVEL_ONE_PAINT_TOWER:
+    		// 		case LEVEL_TWO_PAINT_TOWER:
+    		// 		case LEVEL_THREE_PAINT_TOWER:
+        	// 			runResourceTower(rc);
+        	// 			break;
+    		// 		default: 
+        	// 			runTower(rc); 
+        	// 			break;
+			// }
+		    }
              	catch (GameActionException e) {
                 // Oh no! It looks like we did something illegal in the Battlecode world. You should
                 // handle GameActionExceptions judiciously, in case unexpected events occur in the game
