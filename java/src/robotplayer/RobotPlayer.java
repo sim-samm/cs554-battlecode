@@ -161,6 +161,120 @@ public class RobotPlayer {
     }
 
     /**
+     * Count unit types (Soldiers, Splashers, Moppers) from nearby allied units.
+     * Excludes towers from the count.
+     * @param rc The RobotController
+     * @return Array with [soldiers, splashers, moppers] counts
+     */
+    public static int[] countUnitTypes(RobotController rc) throws GameActionException {
+        // Check bytecode limit early
+        if (Clock.getBytecodeNum() > 19000) {
+            // Return zero counts if approaching bytecode limit
+            return new int[]{0, 0, 0};
+        }
+        
+        RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
+        if (nearbyRobots == null) {
+            return new int[]{0, 0, 0};
+        }
+        
+        int soldiers = 0;
+        int splashers = 0;
+        int moppers = 0;
+        
+        for (RobotInfo robot : nearbyRobots) {
+            if (robot == null) {
+                continue;
+            }
+            // Only count mobile units, exclude towers
+            UnitType type = robot.type;
+            if (type == UnitType.SOLDIER) {
+                soldiers++;
+            } else if (type == UnitType.SPLASHER) {
+                splashers++;
+            } else if (type == UnitType.MOPPER) {
+                moppers++;
+            }
+            // Skip towers and other unit types
+        }
+        
+        return new int[]{soldiers, splashers, moppers};
+    }
+
+    /**
+     * Determines if combat units should be prioritized based on unit composition.
+     * Uses combination threshold: ratio check, absolute cap, and minimum thresholds.
+     * @param counts Array with [soldiers, splashers, moppers] counts
+     * @return true if combat units should be prioritized, false otherwise
+     */
+    public static boolean shouldPrioritizeCombatUnits(int[] counts) {
+        if (counts.length != 3) {
+            return false;
+        }
+        
+        int soldiers = counts[0];
+        int splashers = counts[1];
+        int moppers = counts[2];
+        
+        // Minimum threshold: don't prioritize if already enough combat units
+        // Prevents over-spawning combat units when we have sufficient combat units
+        final int MIN_COMBAT_UNITS_THRESHOLD = 8; // Total soldiers + splashers
+        if (soldiers + splashers >= MIN_COMBAT_UNITS_THRESHOLD) {
+            // If we have enough combat units, only prioritize if ratio is severely imbalanced
+            // Ratio check: moppers > 2 * (soldiers + splashers)
+            // Note: When we have enough combat units, we ignore the absolute cap
+            // This prevents prioritizing when we have sufficient combat units (e.g., 10+10 soldiers+splashers)
+            boolean ratioImbalanced = moppers > 2 * (soldiers + splashers);
+            return ratioImbalanced;
+        }
+        
+        // When we don't have enough combat units, check both ratio and absolute cap
+        // Primary ratio check: moppers > 2 * (soldiers + splashers)
+        boolean ratioImbalanced = moppers > 2 * (soldiers + splashers);
+        
+        // Absolute maximum cap for Moppers (failsafe) - only applies when we don't have enough combat units
+        // This prevents runaway mopper spawning when combat units are low
+        final int MAX_MOPPERS = 15;
+        if (moppers > MAX_MOPPERS) {
+            return true;
+        }
+        
+        // Return based on ratio check
+        return ratioImbalanced;
+    }
+
+    /**
+     * Determines which unit type to spawn based on composition and available resources.
+     * Always prefers Soldiers when imbalanced (simplest approach).
+     * @param rc The RobotController
+     * @param counts Array with [soldiers, splashers, moppers] counts
+     * @return UnitType to spawn, or null if none affordable or composition is balanced
+     */
+    public static UnitType getPrioritizedUnitType(RobotController rc, int[] counts) throws GameActionException {
+        // If composition is balanced, return null to use round-robin
+        if (!shouldPrioritizeCombatUnits(counts)) {
+            return null;
+        }
+        
+        int chips = rc.getChips();
+        int paint = rc.getPaint();
+        
+        // Always prefer Soldiers (250 chips, 200 paint) when imbalanced
+        // Soldiers are cheaper and help retain chips for macro goals (1,000 chip Tower construction)
+        if (chips >= 250 && paint >= 200) {
+            return UnitType.SOLDIER;
+        }
+        
+        // Fallback to Splashers (400 chips, 300 paint) if Soldiers unaffordable
+        if (chips >= 400 && paint >= 300) {
+            return UnitType.SPLASHER;
+        }
+        
+        // Cannot afford either combat unit
+        return null;
+    }
+
+    /**
      * Get the UnitType for a given spawn index.
      * Mapping: 0 = SPLASHER, 1 = SOLDIER, 2 = MOPPER
      * @param spawnIndex The spawn index (0, 1, or 2)
@@ -211,6 +325,41 @@ public class RobotPlayer {
             System.out.println("Tower paint: " + rc.getPaint() + ", Action ready: " + rc.isActionReady());
         }
         
+        // Check local unit composition before deciding spawn priority
+        int[] unitCounts = countUnitTypes(rc);
+        boolean shouldPrioritize = shouldPrioritizeCombatUnits(unitCounts);
+        UnitType prioritizedType = null;
+        
+        // Debug logging to understand composition
+        if (turnCount % 50 == 0) {
+            System.out.println("Tower composition check - Soldiers: " + unitCounts[0] + 
+                             ", Splashers: " + unitCounts[1] + ", Moppers: " + unitCounts[2] +
+                             ", Should prioritize: " + shouldPrioritize);
+        }
+        
+        // Only prioritize when composition is severely imbalanced
+        // Otherwise, allow round-robin to ensure variety (including Splashers)
+        // Use round-robin even when slightly imbalanced to ensure all unit types spawn
+        if (shouldPrioritize) {
+            // Get prioritized unit type based on composition
+            prioritizedType = getPrioritizedUnitType(rc, unitCounts);
+            if (turnCount % 50 == 0 && prioritizedType != null) {
+                System.out.println("Prioritizing unit type: " + prioritizedType + " due to imbalanced composition");
+            }
+            // If prioritized unit is unaffordable, allow round-robin to try other types
+            // This ensures Splashers can spawn when balanced
+            if (prioritizedType == null) {
+                if (turnCount % 50 == 0) {
+                    System.out.println("Prioritized unit unaffordable, allowing round-robin for variety");
+                }
+            }
+        } else {
+            // Composition is balanced - definitely use round-robin
+            if (turnCount % 50 == 0) {
+                System.out.println("Composition balanced, using round-robin (should spawn Splashers)");
+            }
+        }
+        
         // Read messages to get global spawn counter from other towers
         Message[] messages = rc.readMessages(-1);
         int maxCounterFromMessages = -1;
@@ -259,49 +408,145 @@ public class RobotPlayer {
             globalSpawnCounter = baseCounter + towerOffset;
         }
         
+        // If we have a prioritized type (composition is imbalanced), try to build it first
+        // But if prioritized build fails, fall back to round-robin to ensure variety
+        // Also, allow round-robin occasionally even when imbalanced to ensure Splashers spawn
+        if (prioritizedType != null) {
+            String typeName = prioritizedType.toString();
+            
+            // Only prioritize on every Nth turn to allow round-robin variety
+            // This ensures Splashers can spawn even when composition is imbalanced
+            // Use turnCount to determine when to prioritize vs round-robin
+            // Prioritize 70% of the time when imbalanced, allow round-robin 30% for variety
+            boolean shouldUsePriority = (turnCount % 10) < 7; // Prioritize 7 out of 10 turns
+            
+            if (shouldUsePriority) {
+                // Try all 8 directions to find a valid build spot for prioritized type
+                for (int i = 0; i < directions.length && !built; i++) {
+                    Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+                    MapLocation nextLoc = rc.getLocation().add(dir);
+                    
+                    // Check if location is on the map and passable
+                    if (!rc.onTheMap(nextLoc)) {
+                        continue;
+                    }
+                    
+                    // Try to build the prioritized robot type
+                    if (rc.canBuildRobot(prioritizedType, nextLoc)) {
+                        rc.buildRobot(prioritizedType, nextLoc);
+                        System.out.println("BUILT A " + typeName + " at " + nextLoc + " (prioritized due to imbalanced composition)");
+                        built = true;
+                        
+                        // Increment global counter for this tower (maintains location offset)
+                        globalSpawnCounter = (globalSpawnCounter + 1) % 1000;
+                        spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
+                        
+                        // Broadcast updated counter to all nearby towers
+                        RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
+                        for (RobotInfo tower : nearbyTowers) {
+                            if (tower.type == UnitType.LEVEL_ONE_PAINT_TOWER || 
+                                tower.type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                                tower.type == UnitType.LEVEL_THREE_PAINT_TOWER) {
+                                if (rc.canSendMessage(tower.location, globalSpawnCounter)) {
+                                    rc.sendMessage(tower.location, globalSpawnCounter);
+                                }
+                            }
+                        }
+                        
+                        break; // Exit the direction loop since we successfully built
+                    }
+                }
+            } else {
+                // Skip priority this turn, allow round-robin for variety
+                if (turnCount % 50 == 0) {
+                    System.out.println("Skipping priority this turn to allow round-robin variety (Splashers should spawn)");
+                }
+            }
+        }
+        
+        // If prioritized build failed or no priority, fall back to round-robin spawning
+        // This ensures variety even when composition is imbalanced (if prioritized unit unaffordable)
         // Round-robin spawning: try to build each robot type in sequence
         // 0 = SPLASHER, 1 = SOLDIER, 2 = MOPPER
         // Try up to 3 types (one full cycle) to find one we can afford/build
+        if (!built) {
+            // Debug: log when we're using round-robin
+            if (turnCount % 50 == 0) {
+                int chips = rc.getChips();
+                int paint = rc.getPaint();
+                System.out.println("Using round-robin spawning (prioritizedType was null or build failed)");
+                System.out.println("Resources - Chips: " + chips + ", Paint: " + paint);
+                System.out.println("Current spawnIndex: " + spawnIndex + " (0=SPLASHER, 1=SOLDIER, 2=MOPPER)");
+            }
+        }
         for (int typeAttempt = 0; typeAttempt < 3 && !built; typeAttempt++) {
             UnitType typeToBuild = getUnitTypeForSpawnIndex(spawnIndex);
             String typeName = getTypeNameForSpawnIndex(spawnIndex);
             
+            // Debug: log what we're trying to build
+            if (turnCount % 50 == 0 && typeAttempt == 0) {
+                System.out.println("Round-robin attempt: trying to build " + typeName + " (spawnIndex: " + spawnIndex + ")");
+            }
+            
+            // Check resource requirements before trying to build
+            int chips = rc.getChips();
+            int paint = rc.getPaint();
+            boolean canAfford = false;
+            if (typeToBuild == UnitType.SPLASHER) {
+                canAfford = (chips >= 400 && paint >= 300);
+            } else if (typeToBuild == UnitType.SOLDIER) {
+                canAfford = (chips >= 250 && paint >= 200);
+            } else if (typeToBuild == UnitType.MOPPER) {
+                canAfford = (chips >= 300 && paint >= 100);
+            }
+            
             // Try all 8 directions to find a valid build spot for this type
             boolean canBuildThisType = false;
-            for (int i = 0; i < directions.length && !built; i++) {
-                Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
-                MapLocation nextLoc = rc.getLocation().add(dir);
-                
-                // Check if location is on the map and passable
-                if (!rc.onTheMap(nextLoc)) {
-                    continue;
-                }
-                
-                // Try to build the current robot type
-                if (rc.canBuildRobot(typeToBuild, nextLoc)) {
-                    rc.buildRobot(typeToBuild, nextLoc);
-                    System.out.println("BUILT A " + typeName + " at " + nextLoc + " (round-robin index: " + spawnIndex + ", global counter: " + globalSpawnCounter + ")");
-                    built = true;
-                    canBuildThisType = true;
+            if (canAfford) {
+                for (int i = 0; i < directions.length && !built; i++) {
+                    Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+                    MapLocation nextLoc = rc.getLocation().add(dir);
                     
-                    // Increment global counter for this tower (maintains location offset)
-                    // Each tower tracks its own counter, preventing synchronization
-                    globalSpawnCounter = (globalSpawnCounter + 1) % 1000;
-                    spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
-                    
-                    // Broadcast updated counter to all nearby towers
-                    RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
-                    for (RobotInfo tower : nearbyTowers) {
-                        if (tower.type == UnitType.LEVEL_ONE_PAINT_TOWER || 
-                            tower.type == UnitType.LEVEL_TWO_PAINT_TOWER ||
-                            tower.type == UnitType.LEVEL_THREE_PAINT_TOWER) {
-                            if (rc.canSendMessage(tower.location, globalSpawnCounter)) {
-                                rc.sendMessage(tower.location, globalSpawnCounter);
-                            }
-                        }
+                    // Check if location is on the map and passable
+                    if (!rc.onTheMap(nextLoc)) {
+                        continue;
                     }
                     
-                    break; // Exit the direction loop since we successfully built
+                    // Try to build the current robot type
+                    if (rc.canBuildRobot(typeToBuild, nextLoc)) {
+                        rc.buildRobot(typeToBuild, nextLoc);
+                        System.out.println("BUILT A " + typeName + " at " + nextLoc + " (round-robin index: " + spawnIndex + ", global counter: " + globalSpawnCounter + ")");
+                        built = true;
+                        canBuildThisType = true;
+                        
+                        // Increment global counter for this tower (maintains location offset)
+                        // Each tower tracks its own counter, preventing synchronization
+                        globalSpawnCounter = (globalSpawnCounter + 1) % 1000;
+                        spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
+                        
+                        // Broadcast updated counter to all nearby towers
+                        RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
+                        for (RobotInfo tower : nearbyTowers) {
+                            if (tower.type == UnitType.LEVEL_ONE_PAINT_TOWER || 
+                                tower.type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                                tower.type == UnitType.LEVEL_THREE_PAINT_TOWER) {
+                                if (rc.canSendMessage(tower.location, globalSpawnCounter)) {
+                                    rc.sendMessage(tower.location, globalSpawnCounter);
+                                }
+                            }
+                        }
+                        
+                        break; // Exit the direction loop since we successfully built
+                    }
+                }
+            } else {
+                // Can't afford this type - log it
+                if (turnCount % 50 == 0) {
+                    System.out.println("Cannot afford " + typeName + " - Need: " + 
+                                     (typeToBuild == UnitType.SPLASHER ? "400 chips, 300 paint" :
+                                      typeToBuild == UnitType.SOLDIER ? "250 chips, 200 paint" :
+                                      "300 chips, 100 paint") +
+                                     ", Have: " + chips + " chips, " + paint + " paint");
                 }
             }
             
@@ -309,8 +554,8 @@ public class RobotPlayer {
             if (!canBuildThisType) {
                 spawnIndex = (spawnIndex + 1) % 3;
                 // Only log failures occasionally to avoid memory issues
-                if (turnCount % 10 == 0) {
-                    System.out.println("Cannot build " + typeName + " - Paint: " + rc.getPaint() + 
+                if (turnCount % 10 == 0 && canAfford) {
+                    System.out.println("Cannot build " + typeName + " (can afford but canBuildRobot failed) - Paint: " + rc.getPaint() + 
                                      ", Action ready: " + rc.isActionReady() + ", trying next type");
                 }
             }
@@ -548,7 +793,7 @@ public static void runResourceTower(RobotController rc) throws GameActionExcepti
 
 /**
  * Attempts to spawn units from a tower.
- * Prioritizes unit types based on current game state.
+ * Prioritizes unit types based on current game state and unit composition.
  */
 
 
@@ -558,12 +803,28 @@ private static void trySpawnUnits(RobotController rc) throws GameActionException
         return;
     }
     
+    // Check local unit composition to determine spawn priority
+    int[] unitCounts = countUnitTypes(rc);
+    boolean shouldPrioritize = shouldPrioritizeCombatUnits(unitCounts);
+    UnitType prioritizedType = null;
+    
+    if (shouldPrioritize) {
+        // Get prioritized unit type based on composition
+        prioritizedType = getPrioritizedUnitType(rc, unitCounts);
+    }
+    
     // Try to spawn in a random direction
     Direction dir = directions[rng.nextInt(directions.length)];
     MapLocation spawnLoc = rc.getLocation().add(dir);
     
-    // Simple spawn priority: Soldiers > Splashers > Moppers
-    // You can make this more sophisticated based on game state
+    // If we have a prioritized type (composition is imbalanced), try to build it first
+    if (prioritizedType != null && rc.canBuildRobot(prioritizedType, spawnLoc)) {
+        rc.buildRobot(prioritizedType, spawnLoc);
+        System.out.println("Spawned " + prioritizedType + " at " + spawnLoc + " (prioritized due to imbalanced composition)");
+        return;
+    }
+    
+    // Fall back to simple priority: Soldiers > Splashers > Moppers
     int chips = rc.getChips();
     int paint = rc.getPaint();
     
