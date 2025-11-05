@@ -91,43 +91,44 @@ public class RobotPlayer {
                     default: runTower(rc); break;
                     }
                 }*/
-		switch (rc.getType()){
-    			case SOLDIER: runSoldier(rc); break; 
-    			case MOPPER: runMopper(rc); break;
-    			case SPLASHER: runSplasher(rc); break;
-    			// Defense towers
-    			case LEVEL_ONE_DEFENSE_TOWER:
-    			case LEVEL_TWO_DEFENSE_TOWER:
-    			case LEVEL_THREE_DEFENSE_TOWER:
-        			runDefenseTower(rc);
-        			break;
-    			// Other towers (money and paint)
-    			case LEVEL_ONE_MONEY_TOWER:
-    			case LEVEL_TWO_MONEY_TOWER:
-    			case LEVEL_THREE_MONEY_TOWER:
-    			case LEVEL_ONE_PAINT_TOWER:
-    			case LEVEL_TWO_PAINT_TOWER:
-    			case LEVEL_THREE_PAINT_TOWER:
-        			runResourceTower(rc);
-        			break;
-    			default: 
-        			runTower(rc); 
-        			break;
+			switch (rc.getType()){
+    				case SOLDIER: runSoldier(rc); break; 
+    				case MOPPER: runMopper(rc); break;
+    				case SPLASHER: runSplasher(rc); break;
+    				// Defense towers
+    				case LEVEL_ONE_DEFENSE_TOWER:
+    				case LEVEL_TWO_DEFENSE_TOWER:
+    				case LEVEL_THREE_DEFENSE_TOWER:
+        				runDefenseTower(rc);
+        				break;
+    				// Other towers (money and paint)
+    				case LEVEL_ONE_MONEY_TOWER:
+    				case LEVEL_TWO_MONEY_TOWER:
+    				case LEVEL_THREE_MONEY_TOWER:
+    				case LEVEL_ONE_PAINT_TOWER:
+    				case LEVEL_TWO_PAINT_TOWER:
+    				case LEVEL_THREE_PAINT_TOWER:
+        				runResourceTower(rc);
+        				break;
+    				default: 
+        				runTower(rc); 
+        				break;
+			}
 		}
-             catch (GameActionException e) {
+             	catch (GameActionException e) {
                 // Oh no! It looks like we did something illegal in the Battlecode world. You should
                 // handle GameActionExceptions judiciously, in case unexpected events occur in the game
                 // world. Remember, uncaught exceptions cause your robot to explode!
                 System.out.println("GameActionException");
                 e.printStackTrace();
 
-            } catch (Exception e) {
+            	} catch (Exception e) {
                 // Oh no! It looks like our code tried to do something bad. This isn't a
                 // GameActionException, so it's more likely to be a bug in our code.
                 System.out.println("Exception");
                 e.printStackTrace();
 
-            } finally {
+            	} finally {
                 // Signify we've done everything we want to do, thereby ending our turn.
                 // This will make our code wait until the next turn, and then perform this loop again.
                 Clock.yield();
@@ -366,7 +367,6 @@ public static void runSoldier(RobotController rc) throws GameActionException {
             }
         }
     }
-}
 
 // =============================================================================================
 // TOWER CODE BEGINS HERE
@@ -464,8 +464,8 @@ private static void handleTowerCommunication(RobotController rc) throws GameActi
     RobotInfo[] enemies = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
     if (enemies.length > 0 && rc.getRoundNum() % 10 == 0) {
         // Broadcast to nearby towers that enemies are present
-        TowerInfo[] nearbyTowers = rc.senseNearbyTowers(-1, rc.getTeam());
-        for (TowerInfo tower : nearbyTowers) {
+        RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
+        for (RobotInfo tower : nearbyTowers) {
             if (rc.canSendMessage(tower.location, enemies.length)) {
                 rc.sendMessage(tower.location, enemies.length);
             }
@@ -483,4 +483,5 @@ private static int getTowerLevel(RobotController rc) {
     if (typeName.contains("THREE")) return 3;
     if (typeName.contains("TWO")) return 2;
     return 1;
+}
 }
