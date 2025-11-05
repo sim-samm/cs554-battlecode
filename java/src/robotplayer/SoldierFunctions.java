@@ -93,7 +93,74 @@ public class SoldierFunctions {
         // If no move is possible, do nothing this turn
     }
 
-    /** New Soldier Function 2: attackNearestEnemy
+    /** New Soldier Function 2: findClosestRuin
+     * Finds the closest visible, unoccupied ruin to the robot's current location.
+     * Uses rc.senseNearbyRuins() if available, otherwise falls back to senseNearbyMapInfos().
+     * Filters out ruins that already have towers built on them using rc.senseRobotAtLocation().
+     * Returns the MapLocation of the closest unoccupied ruin based on minimum distance squared.
+     * 
+     * @param rc The RobotController instance
+     * @return MapLocation of the closest visible unoccupied ruin, or null if no unoccupied ruins are visible
+     */
+    public static MapLocation findClosestRuin(RobotController rc) throws GameActionException {
+        MapLocation myLoc = rc.getLocation();
+        MapLocation closestRuin = null;
+        int minDistanceSquared = Integer.MAX_VALUE;
+        
+        // Try using senseNearbyRuins() first (per requirement)
+        try {
+            // Attempt to use senseNearbyRuins() - this may return MapLocation[] or similar
+            // If the method doesn't exist, we'll catch and fall back
+            MapLocation[] nearbyRuins = rc.senseNearbyRuins(-1);
+            
+            // Compare all ruins to find the closest unoccupied one
+            for (MapLocation ruinLoc : nearbyRuins) {
+                // Check if ruin is occupied: only consider ruins where senseRobotAtLocation returns null
+                // This filters out ruins that already have towers built on them
+                RobotInfo robotAtLocation = rc.senseRobotAtLocation(ruinLoc);
+                if (robotAtLocation == null) {
+                    // Ruin is unoccupied - valid target for tower construction
+                    int distanceSquared = myLoc.distanceSquaredTo(ruinLoc);
+                    if (distanceSquared < minDistanceSquared) {
+                        minDistanceSquared = distanceSquared;
+                        closestRuin = ruinLoc;
+                    }
+                }
+            }
+            
+            // If we found ruins via senseNearbyRuins(), return the closest unoccupied one
+            if (closestRuin != null) {
+                return closestRuin;
+            }
+        } catch (Exception e) {
+            // senseNearbyRuins() may not exist or may have returned empty array
+            // Fall through to fallback method using senseNearbyMapInfos()
+        }
+        
+        // Fallback: Use senseNearbyMapInfos() and filter for unoccupied ruins
+        MapInfo[] nearbyTiles = rc.senseNearbyMapInfos();
+        for (MapInfo tile : nearbyTiles) {
+            if (tile.hasRuin()) {
+                MapLocation ruinLoc = tile.getMapLocation();
+                
+                // Check if ruin is occupied: only consider ruins where senseRobotAtLocation returns null
+                // This filters out ruins that already have towers built on them
+                RobotInfo robotAtLocation = rc.senseRobotAtLocation(ruinLoc);
+                if (robotAtLocation == null) {
+                    // Ruin is unoccupied - valid target for tower construction
+                    int distanceSquared = myLoc.distanceSquaredTo(ruinLoc);
+                    if (distanceSquared < minDistanceSquared) {
+                        minDistanceSquared = distanceSquared;
+                        closestRuin = ruinLoc;
+                    }
+                }
+            }
+        }
+        
+        return closestRuin;
+    }
+
+    /** New Soldier Function 3: attackNearestEnemy
      * The purpose of this function is to let the soldier robot 
      * to actively seek out and attack the nearest enemy robot if no ruins are present.
     */

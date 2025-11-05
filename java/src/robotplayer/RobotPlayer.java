@@ -303,22 +303,16 @@ public class RobotPlayer {
 
 public static void runSoldier(RobotController rc) throws GameActionException {
     System.out.println("runSoldier called for robot at " + rc.getLocation());
-    // Sense information about all visible nearby tiles.
-    MapInfo[] nearbyTiles = rc.senseNearbyMapInfos();
-    // Search for a nearby ruin to complete.
-    MapInfo curRuin = null;
-    for (MapInfo tile : nearbyTiles) {
-        if (tile.hasRuin()) {
-            curRuin = tile;
-        }
-    }
-    if (curRuin != null) {
-        MapLocation targetLoc = curRuin.getMapLocation();
+    // Find the closest visible ruin using distance squared comparison
+    MapLocation targetLoc = SoldierFunctions.findClosestRuin(rc);
+    
+    if (targetLoc != null) {
+        // Use the closest ruin location as the target
         // NEW: Use smart movement to approach the ruin
         SoldierFunctions.moveToObjective(rc, targetLoc, directions);
 
         // Mark the pattern we need to draw to build a tower here if we haven't already.
-        MapLocation shouldBeMarked = curRuin.getMapLocation().subtract(rc.getLocation().directionTo(targetLoc));
+        MapLocation shouldBeMarked = targetLoc.subtract(rc.getLocation().directionTo(targetLoc));
         if (rc.senseMapInfo(shouldBeMarked).getMark() == PaintType.EMPTY && rc.canMarkTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) {
             rc.markTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
             System.out.println("Trying to build a tower at " + targetLoc);
