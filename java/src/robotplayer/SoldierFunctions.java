@@ -398,21 +398,78 @@ public class SoldierFunctions {
      */
     public static void broadcastSaveChipsSignal(RobotController rc) throws GameActionException {
         // Check if chips are below threshold (1000 chips = cost of Level 1 Tower)
-        if (rc.getChips() >= 1000) {
+        int chips = rc.getChips();
+        if (chips >= 1000) {
             return; // No need to save chips if we already have enough
         }
         
-        // Find the nearest tower
-        RobotInfo nearestTower = findNearestTower(rc);
+        // Find all nearby towers and send the "Save Chips" signal to each
+        RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
+        // Handle null case (e.g., in tests where senseNearbyRobots is not mocked)
+        if (nearbyRobots == null) {
+            return;
+        }
         
-        // If a tower is found and we can send a message, send the "Save Chips" signal
-        if (nearestTower != null) {
-            MapLocation towerLoc = nearestTower.location;
-            int saveChipsMessageValue = 1111; // Reserved value for "Save Chips" signal
+        int saveChipsMessageValue = 1111; // Reserved value for "Save Chips" signal
+        int messagesSent = 0;
+        
+        for (RobotInfo robot : nearbyRobots) {
+            UnitType type = robot.type;
             
-            if (rc.canSendMessage(towerLoc, saveChipsMessageValue)) {
-                rc.sendMessage(towerLoc, saveChipsMessageValue);
-                System.out.println("Sent 'Save Chips' signal to tower at " + towerLoc);
+            // Check if this is a tower type (Paint, Money, or Defense towers at all levels)
+            boolean isTower = type == UnitType.LEVEL_ONE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                            type == UnitType.LEVEL_THREE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_ONE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_TWO_MONEY_TOWER ||
+                            type == UnitType.LEVEL_THREE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_ONE_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_TWO_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_THREE_DEFENSE_TOWER;
+            
+            if (isTower) {
+                MapLocation towerLoc = robot.location;
+                int towerID = robot.getID();
+                int soldierID = rc.getID();
+                MapLocation soldierLoc = rc.getLocation();
+                if (rc.canSendMessage(towerLoc, saveChipsMessageValue)) {
+                    int bytecodeBefore = Clock.getBytecodeNum();
+                    rc.sendMessage(towerLoc, saveChipsMessageValue);
+                    int bytecodeAfter = Clock.getBytecodeNum();
+                    int bytecodeUsed = bytecodeAfter - bytecodeBefore;
+                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                    System.out.println("[SAVE_CHIPS] Soldier #" + soldierID + " at " + soldierLoc + " broadcasted SAVE_CHIPS (value: " + saveChipsMessageValue + ") to Tower #" + towerID + " at " + towerLoc + " - Bytecode: " + bytecodeAfter + "/" + bytecodeLimit + " (used: " + bytecodeUsed + ")");
+                    messagesSent++;
+                } else {
+                    int bytecodeAtCheck = Clock.getBytecodeNum();
+                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                    System.out.println("[SAVE_CHIPS] Soldier #" + soldierID + " at " + soldierLoc + " cannot send SAVE_CHIPS (value: " + saveChipsMessageValue + ") to Tower #" + towerID + " at " + towerLoc + " (canSendMessage=false) - Bytecode: " + bytecodeAtCheck + "/" + bytecodeLimit);
+                }
+            }
+        }
+        
+        int totalTowersFound = 0;
+        for (RobotInfo robot : nearbyRobots) {
+            UnitType type = robot.type;
+            boolean isTower = type == UnitType.LEVEL_ONE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                            type == UnitType.LEVEL_THREE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_ONE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_TWO_MONEY_TOWER ||
+                            type == UnitType.LEVEL_THREE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_ONE_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_TWO_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_THREE_DEFENSE_TOWER;
+            if (isTower) totalTowersFound++;
+        }
+        
+        if (messagesSent > 0) {
+            System.out.println("[SAVE_CHIPS] Soldier at " + rc.getLocation() + " sent SAVE_CHIPS signal to " + messagesSent + "/" + totalTowersFound + " tower(s) (chips: " + chips + " < 1000)");
+        } else {
+            if (totalTowersFound == 0) {
+                System.out.println("[SAVE_CHIPS] Soldier at " + rc.getLocation() + " found NO towers nearby to send SAVE_CHIPS (chips: " + chips + " < 1000)");
+            } else {
+                System.out.println("[SAVE_CHIPS] Soldier at " + rc.getLocation() + " found " + totalTowersFound + " tower(s) but could not send to any (chips: " + chips + " < 1000)");
             }
         }
     }
@@ -475,6 +532,9 @@ public class SoldierFunctions {
         
         // Painting is complete - check chip count
         int chips = rc.getChips();
+        int soldierID = rc.getID();
+        int roundNum = rc.getRoundNum();
+        System.out.println("[SOLDIER #" + soldierID + " @ RND " + roundNum + "] CHECKING CHIPS: Current Chips: " + chips + ". Waiting for 1000.");
         
         // Only complete tower if chips >= 1000
         if (chips >= 1000) {
