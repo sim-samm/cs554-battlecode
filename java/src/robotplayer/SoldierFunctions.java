@@ -729,24 +729,29 @@ public class SoldierFunctions {
                 // Check chip state after tower completion
                 int chipsAfterCompletion = rc.getChips();
                 System.out.println("[TOWER_BUILT] Soldier #" + soldierID + " completed tower at " + targetLoc + " - chips after completion: " + chipsAfterCompletion);
+                System.out.println("[TOWER_BUILT_FLOW] Soldier #" + soldierID + " @ Round " + roundNum + " ✓ TOWER COMPLETED at " + targetLoc + " | chips after completion: " + chipsAfterCompletion);
                 
                 if (chipsAfterCompletion >= 1000) {
                     // Chips still >= 1000 after completion - send TOWER_BUILT (skip SAVE_CHIPS)
+                    System.out.println("[TOWER_BUILT_FLOW] Soldier #" + soldierID + " chips >= 1000 (" + chipsAfterCompletion + "), sending TOWER_BUILT signal");
                     broadcastTowerBuiltSignal(rc);
                 } else {
                     // Chips dropped below 1000 after completion - send SAVE_CHIPS (skip TOWER_BUILT)
                     System.out.println("[TOWER_BUILT] Soldier #" + soldierID + " chips dropped below 1000 after completion - sending SAVE_CHIPS instead");
+                    System.out.println("[TOWER_BUILT_FLOW] Soldier #" + soldierID + " chips < 1000 (" + chipsAfterCompletion + "), sending SAVE_CHIPS instead of TOWER_BUILT");
                     broadcastSaveChipsSignal(rc);
                 }
             } else {
                 // Can't complete tower yet (e.g., action not ready)
                 System.out.println("Painting complete, chips >= 1000, but cannot complete tower pattern yet");
+                System.out.println("[TOWER_BUILT_FLOW] Soldier #" + soldierID + " painting complete, chips >= 1000, but cannot complete tower pattern yet (action not ready?)");
             }
         
         } else {
             // Painting complete but chips < 1000 - continue monitoring
             // Send SAVE_CHIPS signal to ensure towers continue saving chips
             System.out.println("Painting complete, but chips (" + chips + ") < 1000. Continuing to monitor...");
+            System.out.println("[TOWER_BUILT_FLOW] Soldier #" + soldierID + " painting complete but chips < 1000 (" + chips + "), sending SAVE_CHIPS signal");
             broadcastSaveChipsSignal(rc);
         }
     }

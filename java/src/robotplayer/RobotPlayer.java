@@ -457,23 +457,32 @@ public class RobotPlayer {
             
             // Check for SAVE_CHIPS signal (value 1111)
             if (msgValue == 1111) {
+                System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " @ Round " + roundNum + " RECEIVED SAVE_CHIPS message (value: 1111) from sender #" + senderID + " at " + towerLoc);
                 boolean previousSavingState = savingChips;
+                int currentChips = rc.getChips();
+                System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " message processing | previousSavingState=" + previousSavingState + " | currentChips=" + currentChips);
+                
                 if (!savingChips) {
                     savingChips = true;
                     System.out.println("[SAVE_CHIPS] Tower #" + towerID + " received SAVE_CHIPS (value: 1111) from #" + senderID + " at round " + roundNum + " - setting savingChips=true");
                     System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                    System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " state change | savingChips: " + previousSavingState + " -> " + savingChips);
                     
                     // Rebroadcast SAVE_CHIPS to all other towers using broadcastMessage for wide propagation
                     try {
+                        System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " attempting to REBROADCAST SAVE_CHIPS (value: 1111) to all towers");
                         rc.broadcastMessage(1111);
                         int bytecodeAfterBroadcast = Clock.getBytecodeNum();
                         int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
                         System.out.println("[SAVE_CHIPS] Tower #" + towerID + " rebroadcasted SAVE_CHIPS (value: 1111) to all towers - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                        System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " ✓ SUCCESSFULLY REBROADCAST SAVE_CHIPS");
                     } catch (Exception e) {
                         System.out.println("[SAVE_CHIPS] Tower #" + towerID + " failed to rebroadcast SAVE_CHIPS: " + e.getMessage());
+                        System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " ✗ FAILED to rebroadcast SAVE_CHIPS | exception: " + e.getMessage());
                     }
                 } else {
                     System.out.println("[SAVE_CHIPS] Tower #" + towerID + " received SAVE_CHIPS (value: 1111) from #" + senderID + " at round " + roundNum + " (already saving)");
+                    System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " state unchanged | savingChips=" + savingChips + " (already true, no rebroadcast)");
                 }
             }
             
@@ -493,10 +502,12 @@ public class RobotPlayer {
             // When received, towers rebroadcast it to all towers and unconditionally reset saving state
             // This leverages tower-to-tower broadcast (80 unit radius, no paint connection required)
             if (msgValue == 3333) {
+                System.out.println("[TOWER_BUILT_FLOW] Tower #" + towerID + " @ Round " + roundNum + " RECEIVED TOWER_BUILT message (value: 3333) from sender #" + senderID + " at " + towerLoc);
                 int currentChipsForTowerBuilt = rc.getChips();
                 
                 // Deduplication: Only relay if this is a new message (not already relayed this round)
                 boolean shouldRelay = (lastTowerBuiltRound != roundNum);
+                System.out.println("[TOWER_BUILT_FLOW] Tower #" + towerID + " message processing | shouldRelay=" + shouldRelay + " | lastTowerBuiltRound=" + lastTowerBuiltRound + " | currentRound=" + roundNum + " | chips=" + currentChipsForTowerBuilt);
                 
                 // Precedence Logic: TOWER_BUILT unconditionally resets savingChips = false when received
                 // This takes precedence over SAVE_CHIPS messages, even if both are received this turn
@@ -505,37 +516,47 @@ public class RobotPlayer {
                     savingChips = false;
                     System.out.println("[TOWER_BUILT] Tower #" + towerID + " received TOWER_BUILT (value: 3333) from #" + senderID + " at round " + roundNum + " - unconditionally setting savingChips=false (precedence over SAVE_CHIPS)");
                     System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                    System.out.println("[TOWER_BUILT_FLOW] Tower #" + towerID + " state change | savingChips: " + previousSavingState + " -> " + savingChips + " (TOWER_BUILT takes precedence)");
                 } else {
                     System.out.println("[TOWER_BUILT] Tower #" + towerID + " received TOWER_BUILT (value: 3333) from #" + senderID + " at round " + roundNum + " (already not saving)");
+                    System.out.println("[TOWER_BUILT_FLOW] Tower #" + towerID + " state unchanged | savingChips=" + savingChips + " (already false)");
                 }
                 
                 // Tower Relay Logic: Immediately rebroadcast TOWER_BUILT to propagate to all towers
                 if (shouldRelay) {
                     try {
+                        System.out.println("[TOWER_BUILT_FLOW] Tower #" + towerID + " attempting to REBROADCAST TOWER_BUILT (value: 3333) to all towers");
                         rc.broadcastMessage(3333);
                         lastTowerBuiltRound = roundNum;
                         int bytecodeAfterBroadcast = Clock.getBytecodeNum();
                         int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
                         System.out.println("[TOWER_BUILT] Tower #" + towerID + " relayed TOWER_BUILT (value: 3333) to all towers - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                        System.out.println("[TOWER_BUILT_FLOW] Tower #" + towerID + " ✓ SUCCESSFULLY REBROADCAST TOWER_BUILT | lastTowerBuiltRound updated to " + lastTowerBuiltRound);
                     } catch (Exception e) {
                         System.out.println("[TOWER_BUILT] Tower #" + towerID + " failed to relay TOWER_BUILT: " + e.getMessage());
+                        System.out.println("[TOWER_BUILT_FLOW] Tower #" + towerID + " ✗ FAILED to rebroadcast TOWER_BUILT | exception: " + e.getMessage());
                     }
                 } else {
                     System.out.println("[TOWER_BUILT] Tower #" + towerID + " skipping relay (already relayed TOWER_BUILT this round)");
+                    System.out.println("[TOWER_BUILT_FLOW] Tower #" + towerID + " skipping rebroadcast | already relayed this round (deduplication)");
                 }
                 
                 // When TOWER_BUILT is received AND chips >= 1000, broadcast STOP_SAVING to all towers
                 if (currentChipsForTowerBuilt >= 1000) {
                     try {
+                        System.out.println("[TOWER_BUILT_FLOW] Tower #" + towerID + " chips >= 1000, broadcasting STOP_SAVING (value: 2222)");
                         rc.broadcastMessage(2222);
                         int bytecodeAfterBroadcast = Clock.getBytecodeNum();
                         int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
                         System.out.println("[TOWER_BUILT] Tower #" + towerID + " broadcasted STOP_SAVING (value: 2222) after TOWER_BUILT with chips " + currentChipsForTowerBuilt + " >= 1000 - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                        System.out.println("[TOWER_BUILT_FLOW] Tower #" + towerID + " ✓ SUCCESSFULLY broadcasted STOP_SAVING after TOWER_BUILT");
                     } catch (Exception e) {
                         System.out.println("[TOWER_BUILT] Tower #" + towerID + " failed to broadcast STOP_SAVING after TOWER_BUILT: " + e.getMessage());
+                        System.out.println("[TOWER_BUILT_FLOW] Tower #" + towerID + " ✗ FAILED to broadcast STOP_SAVING | exception: " + e.getMessage());
                     }
                 } else {
                     System.out.println("[TOWER_BUILT] Tower #" + towerID + " received TOWER_BUILT but chips " + currentChipsForTowerBuilt + " < 1000 - not broadcasting STOP_SAVING");
+                    System.out.println("[TOWER_BUILT_FLOW] Tower #" + towerID + " chips < 1000 (" + currentChipsForTowerBuilt + "), NOT broadcasting STOP_SAVING");
                 }
             }
             
@@ -647,78 +668,105 @@ public class RobotPlayer {
                           " | Quota: " + currentSplasherQuota + 
                           " | Chips: " + currentChips + 
                           " | QuotaSavingNeeded: " + quotaSavingNeeded);
+        System.out.println("[QUOTA_DIAG] Tower #" + towerID + " @ Round " + roundNum + " quota calculation | splasherCount=" + currentSplasherCount + " | splasherQuota=" + currentSplasherQuota + " | chips=" + currentChips + " | paint=" + currentPaint + " | quotaSavingNeeded=" + quotaSavingNeeded);
         
         if (quotaSavingNeeded) {
             // Force saving state to ensure we can afford a Splasher (400 chips minimum)
             boolean previousSavingState = savingChips;
+            System.out.println("[QUOTA_DIAG] Tower #" + towerID + " quota-based saving TRIGGERED | previousSavingState=" + previousSavingState);
+            
             if (!savingChips) {
                 savingChips = true;
                 System.out.println("[SPLASHER_QUOTA] Tower #" + towerID + " activating quota-based saving (Splasher count: " + currentSplasherCount + " < quota: " + currentSplasherQuota + ", chips: " + currentChips + " < 400)");
                 System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                System.out.println("[QUOTA_DIAG] Tower #" + towerID + " state change | savingChips: " + previousSavingState + " -> " + savingChips + " (quota-based)");
                 
                 // Broadcast SAVE_CHIPS signal to propagate quota-based saving state
                 try {
+                    System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " attempting to BROADCAST SAVE_CHIPS (value: 1111) for quota-based saving");
                     rc.broadcastMessage(1111);
                     int bytecodeAfterBroadcast = Clock.getBytecodeNum();
                     int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
                     System.out.println("[SPLASHER_QUOTA] Tower #" + towerID + " broadcasted SAVE_CHIPS (value: 1111) for quota-based saving - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                    System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " ✓ SUCCESSFULLY BROADCAST SAVE_CHIPS for quota-based saving");
                 } catch (Exception e) {
                     System.out.println("[SPLASHER_QUOTA] Tower #" + towerID + " failed to broadcast SAVE_CHIPS for quota-based saving: " + e.getMessage());
+                    System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " ✗ FAILED to broadcast SAVE_CHIPS for quota-based saving | exception: " + e.getMessage());
                 }
             } else {
                 System.out.println("[SPLASHER_QUOTA] Tower #" + towerID + " quota-based saving already active (Splasher count: " + currentSplasherCount + " < quota: " + currentSplasherQuota + ", chips: " + currentChips + " < 400)");
+                System.out.println("[QUOTA_DIAG] Tower #" + towerID + " state unchanged | savingChips=" + savingChips + " (already true)");
             }
         }
         
         // ============================================================================================
-        // MACRO-SAVING CHECK (SECONDARY PRIORITY - ONLY IF QUOTA CHECK PASSES)
+        // MACRO-SAVING CHECK (SECONDARY PRIORITY - EVALUATES EVEN IF QUOTA SAVING IS ACTIVE)
         // ============================================================================================
-        // Auto-disable saving if chips >= 1400 (buffer safety mechanism - protects 1000 chips needed for construction)
+        // Auto-disable saving if chips >= 1400 AND paint >= 300 (buffer safety mechanism - protects 1000 chips needed for construction)
         // Broadcast STOP_SAVING signal to all towers when resuming production
-        // Only check macro-saving if quota saving is NOT needed
-        if (!quotaSavingNeeded) {
-            if (currentChips >= 1400) {
+        // IMPORTANT: This check runs even when quotaSavingNeeded is true to prevent permanent saving with high chips
+        // If chips >= 1400 AND paint >= 300, disable saving even if quota saving was triggered
+        if (currentChips >= 1400 && currentPaint >= 300) {
+                System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " @ Round " + roundNum + " chips >= 1400 (" + currentChips + ") AND paint >= 300 (" + currentPaint + "), checking if should disable saving");
                 if (savingChips) {
                     boolean previousSavingState = savingChips;
                     savingChips = false;
-                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " has enough chips with buffer (" + currentChips + " >= 1400) - setting savingChips=false");
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " has enough chips with buffer (" + currentChips + " >= 1400) AND paint (" + currentPaint + " >= 300) - setting savingChips=false");
                     System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                    System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " state change | savingChips: " + previousSavingState + " -> " + savingChips + " (auto-disable, chips >= 1400 AND paint >= 300)");
                     
                     // Broadcast STOP_SAVING signal to all other towers
                     try {
+                        System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " attempting to BROADCAST STOP_SAVING (value: 2222) after auto-disable");
                         rc.broadcastMessage(2222);
                         int bytecodeAfterBroadcast = Clock.getBytecodeNum();
                         int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
                         System.out.println("[SAVE_CHIPS] Tower #" + towerID + " broadcasted STOP_SAVING (value: 2222) to all towers - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                        System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " ✓ SUCCESSFULLY BROADCAST STOP_SAVING after auto-disable");
                     } catch (Exception e) {
                         System.out.println("[SAVE_CHIPS] Tower #" + towerID + " failed to broadcast STOP_SAVING: " + e.getMessage());
+                        System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " ✗ FAILED to broadcast STOP_SAVING | exception: " + e.getMessage());
                     }
+                } else {
+                    System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " state unchanged | savingChips=" + savingChips + " (already false)");
                 }
-            } else {
-                // Auto-save: If chips < 1400 and savingChips == false, enable saving
-                // This ensures towers save chips even when soldiers cannot send messages
-                // Buffer of 1400 protects the 1000 chips needed for tower construction
+        } else {
+            // Auto-save: If chips < 1400 OR paint < 300, and savingChips == false, enable saving
+            // This ensures towers save chips even when soldiers cannot send messages
+            // Buffer of 1400 protects the 1000 chips needed for tower construction
+            // Paint threshold of 300 ensures we can afford Splashers
+            if (currentChips < 1400 || currentPaint < 300) {
+                System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " @ Round " + roundNum + " chips < 1400 (" + currentChips + ") OR paint < 300 (" + currentPaint + "), checking if should enable auto-saving");
                 if (!savingChips) {
                     boolean previousSavingState = savingChips;
                     savingChips = true;
-                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " auto-saving chips (" + currentChips + " < 1400) - setting savingChips=true");
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " auto-saving chips (" + currentChips + " < 1400) OR paint (" + currentPaint + " < 300) - setting savingChips=true");
                     System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                    System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " state change | savingChips: " + previousSavingState + " -> " + savingChips + " (auto-enable, chips < 1400 OR paint < 300)");
                     
                     // Broadcast SAVE_CHIPS to all other towers to propagate the state
                     try {
+                        System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " attempting to BROADCAST SAVE_CHIPS (value: 1111) after auto-saving");
                         rc.broadcastMessage(1111);
                         int bytecodeAfterBroadcast = Clock.getBytecodeNum();
                         int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
                         System.out.println("[SAVE_CHIPS] Tower #" + towerID + " broadcasted SAVE_CHIPS (value: 1111) after auto-saving - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                        System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " ✓ SUCCESSFULLY BROADCAST SAVE_CHIPS after auto-saving");
                     } catch (Exception e) {
                         System.out.println("[SAVE_CHIPS] Tower #" + towerID + " failed to broadcast SAVE_CHIPS after auto-saving: " + e.getMessage());
+                        System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " ✗ FAILED to broadcast SAVE_CHIPS after auto-saving | exception: " + e.getMessage());
                     }
+                } else {
+                    System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " state unchanged | savingChips=" + savingChips + " (already true)");
                 }
                 
                 // Log chip status periodically when saving or when chips are low
                 if (roundNum % 50 == 0) {
-                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " checking savingChips flag: value=" + savingChips + ", chips: " + currentChips + " < 1400");
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " checking savingChips flag: value=" + savingChips + ", chips: " + currentChips + " < 1400 OR paint: " + currentPaint + " < 300");
                 }
+            } else {
+                // Chips >= 1400 AND paint >= 300, but savingChips is already false
+                System.out.println("[SAVE_CHIPS_FLOW] Tower #" + towerID + " state unchanged | savingChips=" + savingChips + " (already false, chips >= 1400 AND paint >= 300)");
             }
         }
         
@@ -728,6 +776,8 @@ public class RobotPlayer {
         // This prevents counter from advancing when production is blocked
         int towerOffset = locationHash; // Each tower gets a unique offset (0, 1, or 2)
         
+        System.out.println("[SPAWN_INDEX] Tower #" + towerID + " @ Round " + roundNum + " calculating spawn index | locationHash=" + locationHash + " | towerOffset=" + towerOffset + " | maxCounterFromMessages=" + maxCounterFromMessages + " | globalSpawnCounter=" + globalSpawnCounter);
+        
         // Determine base counter - prioritize messages, then use previous counter, only initialize if needed
         if (maxCounterFromMessages >= 0) {
             // We have messages - use the maximum counter from other towers
@@ -735,38 +785,46 @@ public class RobotPlayer {
             int messageBase = (maxCounterFromMessages / 3) * 3;
             globalSpawnCounter = messageBase + towerOffset;
             spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
+            UnitType mappedType = getUnitTypeForSpawnIndex(spawnIndex);
             System.out.println("[SPAWN_INDEX] Tower #" + towerID + " calculated from messages | maxCounterFromMessages: " + maxCounterFromMessages + 
                               " | messageBase: " + messageBase + " | towerOffset: " + towerOffset + 
-                              " | spawnIndex: " + spawnIndex + " | globalSpawnCounter: " + globalSpawnCounter);
+                              " | spawnIndex: " + spawnIndex + " | globalSpawnCounter: " + globalSpawnCounter + 
+                              " | maps to: " + mappedType);
         } else if (globalSpawnCounter >= 0) {
             // We have a previous counter - use it (it already includes location offset)
             // Counter is frozen when production is blocked, only advances after successful builds
             // Just recalculate spawn index from it
             spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
+            UnitType mappedType = getUnitTypeForSpawnIndex(spawnIndex);
             System.out.println("[SPAWN_INDEX] Tower #" + towerID + " using previous counter | globalSpawnCounter: " + globalSpawnCounter + 
-                              " | spawnIndex: " + spawnIndex);
+                              " | spawnIndex: " + spawnIndex + " | maps to: " + mappedType);
         } else {
             // First spawn - initialize counter with round number + location offset
             int baseCounter = roundNum * 3;
             spawnIndex = calculateNextSpawnIndex(baseCounter + towerOffset);
             globalSpawnCounter = baseCounter + towerOffset;
+            UnitType mappedType = getUnitTypeForSpawnIndex(spawnIndex);
             System.out.println("[SPAWN_INDEX] Tower #" + towerID + " first spawn | roundNum: " + roundNum + 
                               " | baseCounter: " + baseCounter + " | towerOffset: " + towerOffset + 
-                              " | spawnIndex: " + spawnIndex + " | globalSpawnCounter: " + globalSpawnCounter);
+                              " | spawnIndex: " + spawnIndex + " | globalSpawnCounter: " + globalSpawnCounter + 
+                              " | maps to: " + mappedType);
         }
         
-        // Log what unit type spawnIndex maps to
+        // Log what unit type spawnIndex maps to (redundant but kept for clarity)
         UnitType mappedType = getUnitTypeForSpawnIndex(spawnIndex);
-        System.out.println("[SPAWN_INDEX] Tower #" + towerID + " spawnIndex " + spawnIndex + " maps to: " + mappedType);
+        System.out.println("[SPAWN_INDEX] Tower #" + towerID + " spawnIndex " + spawnIndex + " maps to: " + mappedType + " (0=SPLASHER, 1=SOLDIER, 2=MOPPER)");
         
         // Quota-based production with paint saving mechanism
         // Skip production if saving chips for construction
+        System.out.println("[PRODUCTION_BLOCKING] Tower #" + towerID + " @ Round " + roundNum + " production decision | savingChips=" + savingChips + " | chips=" + currentChips + " | paint=" + currentPaint);
+        
         if (!savingChips) {
             // Log production decision with full context
             // Re-read paint to get current value (may have changed since quota check)
             currentPaint = rc.getPaint();
             System.out.println("[PRODUCTION] Tower #" + towerID + " attempting production @ Round " + roundNum + 
                               " | savingChips=false | chips: " + currentChips + " | paint: " + currentPaint);
+            System.out.println("[PRODUCTION_BLOCKING] Tower #" + towerID + " production check PASSED | savingChips=false, proceeding with production logic");
             
             // ============================================================================================
             // P2: PAINT SAVING MECHANISM
@@ -797,16 +855,18 @@ public class RobotPlayer {
             // ============================================================================================
             // P2: COMBINED RESOURCE CHECKS AND P3: QUOTA-BASED PRODUCTION
             // ============================================================================================
-            // Priority 1: Splasher (if quota unmet AND chips >= 400 AND paint >= 300)
-            // Priority 2: Mopper (if quota unmet AND chips >= 300 AND paint >= 100)
-            // Priority 3: Soldier (if resources allow, but lower priority)
+            // Priority 1: Splasher (if quota unmet AND chips >= 400 AND paint >= 300) - HIGHEST PRIORITY
+            // Priority 2: Soldier (if quota unmet AND chips >= 250 AND paint >= 200) - P4.1 SOLDIER QUOTA SYSTEM
+            // Priority 3: Mopper (if quota unmet AND chips >= 300 AND paint >= 100) - LOWEST PRIORITY
             
             // Priority 1: Splasher production
+            System.out.println("[PRODUCTION_BLOCKING] Tower #" + towerID + " checking Splasher production | chips=" + currentChips + " (need >=400) | paint=" + currentPaint + " (need >=300)");
             if (currentChips >= 400 && currentPaint >= 300) {
                 int splasherQuota = calculateMinimumSplasherQuota(rc);
                 int globalSplasherCount = getCurrentSplasherCount(rc);
                 
                 System.out.println("[QUOTA_CHECK] Tower #" + towerID + " | Splasher quota: " + splasherQuota + " | current count: " + globalSplasherCount);
+                System.out.println("[QUOTA_DIAG] Tower #" + towerID + " Splasher production check | quota=" + splasherQuota + " | count=" + globalSplasherCount + " | quotaMet=" + (globalSplasherCount >= splasherQuota));
                 
                 if (globalSplasherCount < splasherQuota) {
                     System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build SPLASHER (quota unmet: " + globalSplasherCount + " < " + splasherQuota + ")");
@@ -820,20 +880,36 @@ public class RobotPlayer {
                         }
                         
                         if (rc.canBuildRobot(UnitType.SPLASHER, nextLoc)) {
-                            rc.buildRobot(UnitType.SPLASHER, nextLoc);
-                            System.out.println("[QUOTA_PRODUCTION] ✓ BUILT A SPLASHER at " + nextLoc + " (quota-based production, chips: " + currentChips + ", paint: " + currentPaint + ")");
-                            built = true;
-                            // Increment global spawn counter after successful build
-                            globalSpawnCounter++;
-                            // Broadcast updated counter to other towers
+                            // Defensive resource check: re-check resources immediately before buildRobot()
+                            int chipsBeforeBuild = rc.getChips();
+                            int paintBeforeBuild = rc.getPaint();
+                            System.out.println("[DEFENSIVE_CHECK] Tower #" + towerID + " re-checking resources before SPLASHER build | chips=" + chipsBeforeBuild + " | paint=" + paintBeforeBuild);
+                            
                             try {
-                                int counterValue = globalSpawnCounter % 1000; // Ensure value is in range 0-999
-                                rc.broadcastMessage(counterValue);
-                                System.out.println("[SPAWN_INDEX] Tower #" + towerID + " broadcasted updated globalSpawnCounter: " + globalSpawnCounter + " (value: " + counterValue + ") after SPLASHER build");
-                            } catch (Exception e) {
-                                System.out.println("[SPAWN_INDEX] Tower #" + towerID + " failed to broadcast counter after SPLASHER build: " + e.getMessage());
+                                rc.buildRobot(UnitType.SPLASHER, nextLoc);
+                                System.out.println("[QUOTA_PRODUCTION] ✓ BUILT A SPLASHER at " + nextLoc + " (quota-based production, chips: " + currentChips + ", paint: " + currentPaint + ")");
+                                built = true;
+                                // Increment global spawn counter after successful build
+                                globalSpawnCounter++;
+                                // Broadcast updated counter to other towers
+                                try {
+                                    int counterValue = globalSpawnCounter % 1000; // Ensure value is in range 0-999
+                                    rc.broadcastMessage(counterValue);
+                                    System.out.println("[SPAWN_INDEX] Tower #" + towerID + " broadcasted updated globalSpawnCounter: " + globalSpawnCounter + " (value: " + counterValue + ") after SPLASHER build");
+                                } catch (Exception e) {
+                                    System.out.println("[SPAWN_INDEX] Tower #" + towerID + " failed to broadcast counter after SPLASHER build: " + e.getMessage());
+                                }
+                                break;
+                            } catch (GameActionException e) {
+                                // Exception handling: log exception type and bytecode penalty
+                                GameActionExceptionType exceptionType = e.getType();
+                                int bytecodeAfterException = Clock.getBytecodeNum();
+                                int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                                System.out.println("[EXCEPTION] Tower #" + towerID + " buildRobot(SPLASHER) failed | exceptionType=" + exceptionType + " | bytecode=" + bytecodeAfterException + "/" + bytecodeLimit + " | penalty=500");
+                                System.out.println("[EXCEPTION] Tower #" + towerID + " NOT incrementing spawn counter due to exception");
+                                // Do NOT increment spawn counter or broadcast on exception
+                                // Continue to next location
                             }
-                            break;
                         }
                     }
                     
@@ -845,18 +921,104 @@ public class RobotPlayer {
                 }
             }
             
-            // Priority 2: Mopper production (only if Splasher wasn't built AND quota unmet AND Splasher quota is met)
+            // Priority 2: Soldier production (P4.1 SOLDIER QUOTA SYSTEM - runs BEFORE Mopper)
+            // Soldiers are prioritized for tower building when quota unmet
+            // Allow Soldier production at paint >= 200 even if paint < 300 (if Splasher quota met)
+            System.out.println("[SPAWN_DIAG] Tower #" + towerID + " @ Round " + roundNum + " checking Soldier production (P4.1) | built=" + built + " | chips=" + currentChips + " (need >=250) | paint=" + currentPaint + " (need >=200)");
+            
+            if (!built && currentChips >= 250 && currentPaint >= 200) {
+                int globalSoldierCount = getGlobalSoldierCount(rc);
+                
+                System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): resource check PASSED | globalSoldierCount=" + globalSoldierCount + " | quota=" + SOLDIER_UTILITY_QUOTA);
+                System.out.println("[QUOTA_CHECK] Tower #" + towerID + " | Soldier quota: " + SOLDIER_UTILITY_QUOTA + " | current count: " + globalSoldierCount);
+                
+                if (globalSoldierCount < SOLDIER_UTILITY_QUOTA) {
+                    System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): quota check PASSED | globalSoldierCount=" + globalSoldierCount + " < quota=" + SOLDIER_UTILITY_QUOTA);
+                    System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build SOLDIER (P4.1 quota unmet: " + globalSoldierCount + " < " + SOLDIER_UTILITY_QUOTA + ")");
+                    // Try to build Soldier
+                    int buildAttempts = 0;
+                    for (int i = 0; i < directions.length && !built; i++) {
+                        Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+                        MapLocation nextLoc = rc.getLocation().add(dir);
+                        buildAttempts++;
+                        
+                        if (!rc.onTheMap(nextLoc)) {
+                            System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier build attempt #" + buildAttempts + ": location " + nextLoc + " is off map");
+                            continue;
+                        }
+                        
+                        boolean canBuild = rc.canBuildRobot(UnitType.SOLDIER, nextLoc);
+                        System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier build attempt #" + buildAttempts + ": location " + nextLoc + " | canBuildRobot=" + canBuild);
+                        
+                        if (canBuild) {
+                            // Defensive resource check: re-check resources immediately before buildRobot()
+                            int chipsBeforeBuild = rc.getChips();
+                            int paintBeforeBuild = rc.getPaint();
+                            System.out.println("[DEFENSIVE_CHECK] Tower #" + towerID + " re-checking resources before SOLDIER build | chips=" + chipsBeforeBuild + " | paint=" + paintBeforeBuild);
+                            
+                            try {
+                                rc.buildRobot(UnitType.SOLDIER, nextLoc);
+                                System.out.println("[QUOTA_PRODUCTION] ✓ BUILT A SOLDIER at " + nextLoc + " (P4.1 quota-based production, chips: " + currentChips + ", paint: " + currentPaint + ")");
+                                System.out.println("[SPAWN_DIAG] Tower #" + towerID + " ✓ SUCCESSFULLY BUILT SOLDIER at " + nextLoc + " after " + buildAttempts + " attempts");
+                                built = true;
+                                // Increment global spawn counter after successful build
+                                globalSpawnCounter++;
+                                // Broadcast updated counter to other towers
+                                try {
+                                    int counterValue = globalSpawnCounter % 1000; // Ensure value is in range 0-999
+                                    rc.broadcastMessage(counterValue);
+                                    System.out.println("[SPAWN_INDEX] Tower #" + towerID + " broadcasted updated globalSpawnCounter: " + globalSpawnCounter + " (value: " + counterValue + ") after SOLDIER build");
+                                } catch (Exception e) {
+                                    System.out.println("[SPAWN_INDEX] Tower #" + towerID + " failed to broadcast counter after SOLDIER build: " + e.getMessage());
+                                }
+                                break;
+                            } catch (GameActionException e) {
+                                // Exception handling: log exception type and bytecode penalty
+                                GameActionExceptionType exceptionType = e.getType();
+                                int bytecodeAfterException = Clock.getBytecodeNum();
+                                int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                                System.out.println("[EXCEPTION] Tower #" + towerID + " buildRobot(SOLDIER) failed | exceptionType=" + exceptionType + " | bytecode=" + bytecodeAfterException + "/" + bytecodeLimit + " | penalty=500");
+                                System.out.println("[EXCEPTION] Tower #" + towerID + " NOT incrementing spawn counter due to exception");
+                                // Do NOT increment spawn counter or broadcast on exception
+                                // Continue to next location
+                            }
+                        }
+                    }
+                    
+                    if (!built) {
+                        System.out.println("[QUOTA_PRODUCTION] ✗ Failed to build SOLDIER (P4.1) (no valid location)");
+                        System.out.println("[SPAWN_DIAG] Tower #" + towerID + " ✗ FAILED to build SOLDIER after " + buildAttempts + " attempts - no valid location found");
+                    }
+                } else {
+                    System.out.println("[QUOTA_CHECK] Tower #" + towerID + " Soldier quota met (" + globalSoldierCount + " >= " + SOLDIER_UTILITY_QUOTA + ") - skipping Soldier production (P4.1)");
+                    System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): quota check FAILED | globalSoldierCount=" + globalSoldierCount + " >= quota=" + SOLDIER_UTILITY_QUOTA + " | BLOCKING production");
+                }
+            } else {
+                if (built) {
+                    System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): SKIPPED - already built another unit this turn");
+                } else if (currentChips < 250) {
+                    System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): resource check FAILED | chips=" + currentChips + " < 250 | BLOCKING production");
+                } else if (currentPaint < 200) {
+                    System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): resource check FAILED | paint=" + currentPaint + " < 200 | BLOCKING production");
+                }
+            }
+            
+            // Priority 3: Mopper production (only if neither Splasher nor Soldier were built AND quota unmet AND Splasher quota is met)
             // Block Mopper production when Splasher quota unmet to prioritize high-priority units
+            System.out.println("[PRODUCTION_BLOCKING] Tower #" + towerID + " checking Mopper production | built=" + built + " | chips=" + currentChips + " (need >=300) | paint=" + currentPaint + " (need >=100)");
             if (!built && currentChips >= 300 && currentPaint >= 100) {
                 int splasherQuota = calculateMinimumSplasherQuota(rc);
                 int globalSplasherCount = getCurrentSplasherCount(rc);
                 boolean splasherQuotaMet = globalSplasherCount >= splasherQuota;
+                
+                System.out.println("[QUOTA_DIAG] Tower #" + towerID + " Mopper production check | splasherQuota=" + splasherQuota + " | splasherCount=" + globalSplasherCount + " | splasherQuotaMet=" + splasherQuotaMet);
                 
                 // Only allow Mopper production if Splasher quota is met (to avoid defaulting to cheap units)
                 if (splasherQuotaMet) {
                     int globalMopperCount = getGlobalMopperCount(rc);
                     
                     System.out.println("[QUOTA_CHECK] Tower #" + towerID + " | Mopper quota: " + MOPPER_UTILITY_QUOTA + " | current count: " + globalMopperCount);
+                    System.out.println("[QUOTA_DIAG] Tower #" + towerID + " Mopper quota check | quota=" + MOPPER_UTILITY_QUOTA + " | count=" + globalMopperCount + " | quotaMet=" + (globalMopperCount >= MOPPER_UTILITY_QUOTA));
                     
                     if (globalMopperCount < MOPPER_UTILITY_QUOTA) {
                         System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build MOPPER (quota unmet: " + globalMopperCount + " < " + MOPPER_UTILITY_QUOTA + ", Splasher quota met)");
@@ -870,20 +1032,36 @@ public class RobotPlayer {
                             }
                             
                             if (rc.canBuildRobot(UnitType.MOPPER, nextLoc)) {
-                                rc.buildRobot(UnitType.MOPPER, nextLoc);
-                                System.out.println("[QUOTA_PRODUCTION] ✓ BUILT A MOPPER at " + nextLoc + " (quota-based production, chips: " + currentChips + ", paint: " + currentPaint + ")");
-                                built = true;
-                                // Increment global spawn counter after successful build
-                                globalSpawnCounter++;
-                                // Broadcast updated counter to other towers
+                                // Defensive resource check: re-check resources immediately before buildRobot()
+                                int chipsBeforeBuild = rc.getChips();
+                                int paintBeforeBuild = rc.getPaint();
+                                System.out.println("[DEFENSIVE_CHECK] Tower #" + towerID + " re-checking resources before MOPPER build | chips=" + chipsBeforeBuild + " | paint=" + paintBeforeBuild);
+                                
                                 try {
-                                    int counterValue = globalSpawnCounter % 1000; // Ensure value is in range 0-999
-                                    rc.broadcastMessage(counterValue);
-                                    System.out.println("[SPAWN_INDEX] Tower #" + towerID + " broadcasted updated globalSpawnCounter: " + globalSpawnCounter + " (value: " + counterValue + ") after MOPPER build");
-                                } catch (Exception e) {
-                                    System.out.println("[SPAWN_INDEX] Tower #" + towerID + " failed to broadcast counter after MOPPER build: " + e.getMessage());
+                                    rc.buildRobot(UnitType.MOPPER, nextLoc);
+                                    System.out.println("[QUOTA_PRODUCTION] ✓ BUILT A MOPPER at " + nextLoc + " (quota-based production, chips: " + currentChips + ", paint: " + currentPaint + ")");
+                                    built = true;
+                                    // Increment global spawn counter after successful build
+                                    globalSpawnCounter++;
+                                    // Broadcast updated counter to other towers
+                                    try {
+                                        int counterValue = globalSpawnCounter % 1000; // Ensure value is in range 0-999
+                                        rc.broadcastMessage(counterValue);
+                                        System.out.println("[SPAWN_INDEX] Tower #" + towerID + " broadcasted updated globalSpawnCounter: " + globalSpawnCounter + " (value: " + counterValue + ") after MOPPER build");
+                                    } catch (Exception e) {
+                                        System.out.println("[SPAWN_INDEX] Tower #" + towerID + " failed to broadcast counter after MOPPER build: " + e.getMessage());
+                                    }
+                                    break;
+                                } catch (GameActionException e) {
+                                    // Exception handling: log exception type and bytecode penalty
+                                    GameActionExceptionType exceptionType = e.getType();
+                                    int bytecodeAfterException = Clock.getBytecodeNum();
+                                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                                    System.out.println("[EXCEPTION] Tower #" + towerID + " buildRobot(MOPPER) failed | exceptionType=" + exceptionType + " | bytecode=" + bytecodeAfterException + "/" + bytecodeLimit + " | penalty=500");
+                                    System.out.println("[EXCEPTION] Tower #" + towerID + " NOT incrementing spawn counter due to exception");
+                                    // Do NOT increment spawn counter or broadcast on exception
+                                    // Continue to next location
                                 }
-                                break;
                             }
                         }
                         
@@ -898,64 +1076,11 @@ public class RobotPlayer {
                 }
             }
             
-            // Priority 3: Soldier production (only if neither Splasher nor Mopper were built)
-            // Soldiers are prioritized for tower building when quota unmet
-            // Allow Soldier production at paint >= 200 even if paint < 300 (if Splasher quota met)
-            if (!built && currentChips >= 250 && currentPaint >= 200) {
-                int splasherQuota = calculateMinimumSplasherQuota(rc);
-                int globalSplasherCount = getCurrentSplasherCount(rc);
-                boolean splasherQuotaMet = globalSplasherCount >= splasherQuota;
-                
-                // Allow Soldier production if Splasher quota met OR if paint >= 200 (lower requirement than Splasher)
-                if (splasherQuotaMet || currentPaint >= 200) {
-                    int globalSoldierCount = getGlobalSoldierCount(rc);
-                    
-                    System.out.println("[QUOTA_CHECK] Tower #" + towerID + " | Soldier quota: " + SOLDIER_UTILITY_QUOTA + " | current count: " + globalSoldierCount);
-                    
-                    if (globalSoldierCount < SOLDIER_UTILITY_QUOTA) {
-                        System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build SOLDIER (quota unmet: " + globalSoldierCount + " < " + SOLDIER_UTILITY_QUOTA + ")");
-                        // Try to build Soldier
-                        for (int i = 0; i < directions.length && !built; i++) {
-                            Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
-                            MapLocation nextLoc = rc.getLocation().add(dir);
-                            
-                            if (!rc.onTheMap(nextLoc)) {
-                                continue;
-                            }
-                            
-                            if (rc.canBuildRobot(UnitType.SOLDIER, nextLoc)) {
-                                rc.buildRobot(UnitType.SOLDIER, nextLoc);
-                                System.out.println("[QUOTA_PRODUCTION] ✓ BUILT A SOLDIER at " + nextLoc + " (quota-based production, chips: " + currentChips + ", paint: " + currentPaint + ")");
-                                built = true;
-                                // Increment global spawn counter after successful build
-                                globalSpawnCounter++;
-                                // Broadcast updated counter to other towers
-                                try {
-                                    int counterValue = globalSpawnCounter % 1000; // Ensure value is in range 0-999
-                                    rc.broadcastMessage(counterValue);
-                                    System.out.println("[SPAWN_INDEX] Tower #" + towerID + " broadcasted updated globalSpawnCounter: " + globalSpawnCounter + " (value: " + counterValue + ") after SOLDIER build");
-                                } catch (Exception e) {
-                                    System.out.println("[SPAWN_INDEX] Tower #" + towerID + " failed to broadcast counter after SOLDIER build: " + e.getMessage());
-                                }
-                                break;
-                            }
-                        }
-                        
-                        if (!built) {
-                            System.out.println("[QUOTA_PRODUCTION] ✗ Failed to build SOLDIER (no valid location)");
-                        }
-                    } else {
-                        System.out.println("[QUOTA_CHECK] Tower #" + towerID + " Soldier quota met (" + globalSoldierCount + " >= " + SOLDIER_UTILITY_QUOTA + ") - skipping Soldier production");
-                    }
-                } else {
-                    System.out.println("[QUOTA_CHECK] Tower #" + towerID + " blocking Soldier production - paint insufficient (" + currentPaint + " < 200)");
-                }
-            }
-            
             if (!built) {
                 System.out.println("[PRODUCTION] Tower #" + towerID + " @ Round " + roundNum + " NO PRODUCTION | " +
                                   "chips: " + currentChips + " | paint: " + currentPaint + 
                                   " | quota/resource checks failed");
+                System.out.println("[PRODUCTION_BLOCKING] Tower #" + towerID + " production BLOCKED | reason: quota/resource checks failed | chips=" + currentChips + " | paint=" + currentPaint);
             }
         } else {
             // Production halted due to chip saving
@@ -964,11 +1089,27 @@ public class RobotPlayer {
             System.out.println("[PRODUCTION] Tower #" + towerID + " @ Round " + roundNum + " SKIPPED production | " +
                               "savingChips=true | chips: " + haltChips + " | paint: " + haltPaint + 
                               " | spawnIndex: " + spawnIndex + " | globalSpawnCounter: " + globalSpawnCounter);
+            System.out.println("[PRODUCTION_BLOCKING] Tower #" + towerID + " production BLOCKED | reason: savingChips=true | chips=" + haltChips + " | paint=" + haltPaint + " | spawnIndex=" + spawnIndex);
             if (turnCount % 20 == 0) {
                 System.out.println("[SAVE_CHIPS] Tower #" + towerID + " production HALTED - saving chips for construction (chips: " + haltChips + " < 1400, savingChips=true)");
             }
         }
 
+        // Set indicator string showing paint/chip status and quotas
+        int currentChipsForIndicator = rc.getChips();
+        int currentPaintForIndicator = rc.getPaint();
+        int splasherQuotaForIndicator = calculateMinimumSplasherQuota(rc);
+        int splasherCountForIndicator = getCurrentSplasherCount(rc);
+        int soldierCountForIndicator = getGlobalSoldierCount(rc);
+        int mopperCountForIndicator = getGlobalMopperCount(rc);
+        String indicator = String.format("Chips: %d | Paint: %d | Splasher: %d/%d | Soldier: %d/%d | Mopper: %d/%d | Saving: %s",
+            currentChipsForIndicator, currentPaintForIndicator,
+            splasherCountForIndicator, splasherQuotaForIndicator,
+            soldierCountForIndicator, SOLDIER_UTILITY_QUOTA,
+            mopperCountForIndicator, MOPPER_UTILITY_QUOTA,
+            savingChips);
+        rc.setIndicatorString(indicator);
+        
         // TODO: can we attack other bots?
     }
 
