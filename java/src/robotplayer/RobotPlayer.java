@@ -52,6 +52,14 @@ public class RobotPlayer {
     static int lastTowerBuiltRound = -1;
 
     /**
+     * Best estimate of global Splasher count from messages.
+     * Messages with values 4000-4999 contain Splasher count updates.
+     * Each tower maintains its own estimate based on received messages.
+     * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
+     */
+    static int globalSplasherCount = -1;
+
+    /**
      * Soldier memory: Known locations of allied towers.
      * This set persists across turns for each soldier, allowing it to remember
      * which ruin locations are occupied by allied towers, even if they're out of sensor range.
@@ -224,6 +232,99 @@ public class RobotPlayer {
     }
 
     /**
+     * Count nearby allied Splashers within sensor range.
+     * @param rc The RobotController instance
+     * @return Count of nearby allied Splashers
+     */
+    private static int countNearbySplashers(RobotController rc) throws GameActionException {
+        int count = 0;
+        RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
+        for (RobotInfo robot : nearbyRobots) {
+            if (robot.type == UnitType.SPLASHER) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Count nearby allied towers.
+     * @param rc The RobotController instance
+     * @return Count of nearby allied towers
+     */
+    private static int countNearbyTowers(RobotController rc) throws GameActionException {
+        int count = 0;
+        RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
+        for (RobotInfo robot : nearbyRobots) {
+            UnitType type = robot.type;
+            boolean isTower = type == UnitType.LEVEL_ONE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                            type == UnitType.LEVEL_THREE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_ONE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_TWO_MONEY_TOWER ||
+                            type == UnitType.LEVEL_THREE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_ONE_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_TWO_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_THREE_DEFENSE_TOWER;
+            if (isTower) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Calculate the minimum Splasher quota based on tower count and game state.
+     * Quota formula: 1-2 Splashers per tower, with dynamic adjustments for late game and large maps.
+     * @param rc The RobotController instance
+     * @return Minimum number of Splashers that should be maintained
+     */
+    private static int calculateMinimumSplasherQuota(RobotController rc) throws GameActionException {
+        int towerCount = countNearbyTowers(rc);
+        // Base quota: at least 1 per tower, minimum 1
+        int baseQuota = Math.max(1, towerCount);
+        
+        // Dynamic adjustments
+        int dynamicAdjustment = 0;
+        int roundNum = rc.getRoundNum();
+        
+        // Late game boost: increase quota after round 500
+        if (roundNum > 500) {
+            dynamicAdjustment += 1;
+        }
+        
+        // Large map boost: increase quota for larger maps
+        int mapWidth = rc.getMapWidth();
+        int mapHeight = rc.getMapHeight();
+        int mapSize = mapWidth * mapHeight;
+        int largeMapThreshold = 400; // Adjust based on typical map sizes
+        if (mapSize > largeMapThreshold) {
+            dynamicAdjustment += 1;
+        }
+        
+        return baseQuota + dynamicAdjustment;
+    }
+
+    /**
+     * Get the current Splasher count using local sensing and message-based estimates.
+     * Combines nearby Splashers with global count from messages for best estimate.
+     * @param rc The RobotController instance
+     * @return Best estimate of current Splasher count
+     */
+    private static int getCurrentSplasherCount(RobotController rc) throws GameActionException {
+        int nearbyCount = countNearbySplashers(rc);
+        
+        // If we have a global count from messages, use the maximum of local and global
+        // This ensures we don't underestimate due to sensing limitations
+        if (globalSplasherCount >= 0) {
+            return Math.max(nearbyCount, globalSplasherCount);
+        }
+        
+        // If no global count available, use local count
+        return nearbyCount;
+    }
+
+    /**
      * Run a single turn for towers.
      * This code is wrapped inside the infinite loop in run(), so it is called once per turn.
      */
@@ -352,9 +453,48 @@ public class RobotPlayer {
                 }
             }
             
+            // Check for Splasher count updates (values 4000-4999)
+            if (msgValue >= 4000 && msgValue < 5000) {
+                int splasherCountFromMessage = msgValue - 4000; // Decode count from message value
+                if (splasherCountFromMessage > globalSplasherCount) {
+                    globalSplasherCount = splasherCountFromMessage;
+                    System.out.println("[SPLASHER_COUNT] Tower #" + towerID + " updated global Splasher count from message: " + globalSplasherCount + " (from #" + senderID + " at round " + roundNum + ")");
+                }
+            }
+            
             if (msgValue >= 0 && msgValue < 1000) {
                 if (msgValue > maxCounterFromMessages) {
                     maxCounterFromMessages = msgValue;
+                }
+            }
+        }
+        
+        // Broadcast local Splasher count periodically for coordination
+        // Use message values 4000-4999 to encode Splasher count (4000 + count)
+        if (roundNum % 10 == 0) { // Broadcast every 10 rounds to avoid message spam
+            int localSplasherCount = countNearbySplashers(rc);
+            int localTowerCount = countNearbyTowers(rc);
+            // Aggregate: local Splashers + estimate from global count
+            int aggregatedCount = Math.max(localSplasherCount, globalSplasherCount >= 0 ? globalSplasherCount : 0);
+            int splasherCountMessageValue = 4000 + aggregatedCount;
+            
+            // Only broadcast if we have a meaningful count to share
+            if (aggregatedCount > 0 || localTowerCount > 0) {
+                try {
+                    // Broadcast to nearby towers who can relay it
+                    RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
+                    for (RobotInfo tower : nearbyTowers) {
+                        if (rc.canSendMessage(tower.location, splasherCountMessageValue)) {
+                            rc.sendMessage(tower.location, splasherCountMessageValue);
+                        }
+                    }
+                    // Also broadcast globally if we have significant updates
+                    if (aggregatedCount > (globalSplasherCount >= 0 ? globalSplasherCount : 0)) {
+                        rc.broadcastMessage(splasherCountMessageValue);
+                        System.out.println("[SPLASHER_COUNT] Tower #" + towerID + " broadcasted Splasher count: " + aggregatedCount + " (local: " + localSplasherCount + ") at round " + roundNum);
+                    }
+                } catch (Exception e) {
+                    System.out.println("[SPLASHER_COUNT] Tower #" + towerID + " failed to broadcast Splasher count: " + e.getMessage());
                 }
             }
         }
@@ -366,50 +506,86 @@ public class RobotPlayer {
         int locationHash = ((towerLoc.x * 73856093) ^ (towerLoc.y * 19349663)) % 3;
         if (locationHash < 0) locationHash = -locationHash; // Ensure positive
         
-        // Auto-disable saving if chips >= 1400 (buffer safety mechanism - protects 1000 chips needed for construction)
-        // Broadcast STOP_SAVING signal to all towers when resuming production
+        // ============================================================================================
+        // P3.2: QUOTA-BASED FORCED SAVING (HIGHEST PRIORITY - OVERRIDES MACRO-SAVING)
+        // ============================================================================================
+        // Quota check must occur BEFORE macro-saving check to ensure Splasher production is prioritized
         int currentChips = rc.getChips();
-        if (currentChips >= 1400) {
-            if (savingChips) {
-                boolean previousSavingState = savingChips;
-                savingChips = false;
-                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " has enough chips with buffer (" + currentChips + " >= 1400) - setting savingChips=false");
-                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
-                
-                // Broadcast STOP_SAVING signal to all other towers
-                try {
-                    rc.broadcastMessage(2222);
-                    int bytecodeAfterBroadcast = Clock.getBytecodeNum();
-                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
-                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " broadcasted STOP_SAVING (value: 2222) to all towers - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
-                } catch (Exception e) {
-                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " failed to broadcast STOP_SAVING: " + e.getMessage());
-                }
-            }
-        } else {
-            // Auto-save: If chips < 1400 and savingChips == false, enable saving
-            // This ensures towers save chips even when soldiers cannot send messages
-            // Buffer of 1400 protects the 1000 chips needed for tower construction
+        int currentSplasherQuota = calculateMinimumSplasherQuota(rc);
+        int currentSplasherCount = getCurrentSplasherCount(rc);
+        boolean quotaSavingNeeded = (currentSplasherCount < currentSplasherQuota) && (currentChips < 400);
+        
+        if (quotaSavingNeeded) {
+            // Force saving state to ensure we can afford a Splasher (400 chips minimum)
+            boolean previousSavingState = savingChips;
             if (!savingChips) {
-                boolean previousSavingState = savingChips;
                 savingChips = true;
-                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " auto-saving chips (" + currentChips + " < 1400) - setting savingChips=true");
+                System.out.println("[SPLASHER_QUOTA] Tower #" + towerID + " activating quota-based saving (Splasher count: " + currentSplasherCount + " < quota: " + currentSplasherQuota + ", chips: " + currentChips + " < 400)");
                 System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
                 
-                // Broadcast SAVE_CHIPS to all other towers to propagate the state
+                // Broadcast SAVE_CHIPS signal to propagate quota-based saving state
                 try {
                     rc.broadcastMessage(1111);
                     int bytecodeAfterBroadcast = Clock.getBytecodeNum();
                     int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
-                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " broadcasted SAVE_CHIPS (value: 1111) after auto-saving - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                    System.out.println("[SPLASHER_QUOTA] Tower #" + towerID + " broadcasted SAVE_CHIPS (value: 1111) for quota-based saving - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
                 } catch (Exception e) {
-                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " failed to broadcast SAVE_CHIPS after auto-saving: " + e.getMessage());
+                    System.out.println("[SPLASHER_QUOTA] Tower #" + towerID + " failed to broadcast SAVE_CHIPS for quota-based saving: " + e.getMessage());
                 }
+            } else {
+                System.out.println("[SPLASHER_QUOTA] Tower #" + towerID + " quota-based saving already active (Splasher count: " + currentSplasherCount + " < quota: " + currentSplasherQuota + ", chips: " + currentChips + " < 400)");
             }
-            
-            // Log chip status periodically when saving or when chips are low
-            if (roundNum % 50 == 0) {
-                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " checking savingChips flag: value=" + savingChips + ", chips: " + currentChips + " < 1400");
+        }
+        
+        // ============================================================================================
+        // MACRO-SAVING CHECK (SECONDARY PRIORITY - ONLY IF QUOTA CHECK PASSES)
+        // ============================================================================================
+        // Auto-disable saving if chips >= 1400 (buffer safety mechanism - protects 1000 chips needed for construction)
+        // Broadcast STOP_SAVING signal to all towers when resuming production
+        // Only check macro-saving if quota saving is NOT needed
+        if (!quotaSavingNeeded) {
+            if (currentChips >= 1400) {
+                if (savingChips) {
+                    boolean previousSavingState = savingChips;
+                    savingChips = false;
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " has enough chips with buffer (" + currentChips + " >= 1400) - setting savingChips=false");
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                    
+                    // Broadcast STOP_SAVING signal to all other towers
+                    try {
+                        rc.broadcastMessage(2222);
+                        int bytecodeAfterBroadcast = Clock.getBytecodeNum();
+                        int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                        System.out.println("[SAVE_CHIPS] Tower #" + towerID + " broadcasted STOP_SAVING (value: 2222) to all towers - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                    } catch (Exception e) {
+                        System.out.println("[SAVE_CHIPS] Tower #" + towerID + " failed to broadcast STOP_SAVING: " + e.getMessage());
+                    }
+                }
+            } else {
+                // Auto-save: If chips < 1400 and savingChips == false, enable saving
+                // This ensures towers save chips even when soldiers cannot send messages
+                // Buffer of 1400 protects the 1000 chips needed for tower construction
+                if (!savingChips) {
+                    boolean previousSavingState = savingChips;
+                    savingChips = true;
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " auto-saving chips (" + currentChips + " < 1400) - setting savingChips=true");
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                    
+                    // Broadcast SAVE_CHIPS to all other towers to propagate the state
+                    try {
+                        rc.broadcastMessage(1111);
+                        int bytecodeAfterBroadcast = Clock.getBytecodeNum();
+                        int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                        System.out.println("[SAVE_CHIPS] Tower #" + towerID + " broadcasted SAVE_CHIPS (value: 1111) after auto-saving - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                    } catch (Exception e) {
+                        System.out.println("[SAVE_CHIPS] Tower #" + towerID + " failed to broadcast SAVE_CHIPS after auto-saving: " + e.getMessage());
+                    }
+                }
+                
+                // Log chip status periodically when saving or when chips are low
+                if (roundNum % 50 == 0) {
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " checking savingChips flag: value=" + savingChips + ", chips: " + currentChips + " < 1400");
+                }
             }
         }
         
@@ -445,6 +621,51 @@ public class RobotPlayer {
             // Log production decision with full context
             System.out.println("[PRODUCTION] Tower #" + towerID + " attempting production (savingChips=false, chips: " + currentChips + ")");
             
+            // ============================================================================================
+            // P3.3: PRIORITIZE SPLASHER PRODUCTION
+            // ============================================================================================
+            // Before trying round-robin, check if we can build a Splasher (400 chips, 300 paint)
+            // Splashers are highest priority for map coverage (70% win condition)
+            int currentPaint = rc.getPaint();
+            boolean shouldPrioritizeSplasher = (currentChips >= 400 && currentPaint >= 300);
+            
+            if (shouldPrioritizeSplasher) {
+                // Try to build Splasher first if resources allow
+                for (int i = 0; i < directions.length && !built; i++) {
+                    Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+                    MapLocation nextLoc = rc.getLocation().add(dir);
+                    
+                    if (!rc.onTheMap(nextLoc)) {
+                        continue;
+                    }
+                    
+                    if (rc.canBuildRobot(UnitType.SPLASHER, nextLoc)) {
+                        rc.buildRobot(UnitType.SPLASHER, nextLoc);
+                        System.out.println("[SPLASHER_PRIORITY] BUILT A SPLASHER at " + nextLoc + " (prioritized production, chips: " + currentChips + ", paint: " + currentPaint + ")");
+                        built = true;
+                        
+                        // Increment global counter for this tower (maintains location offset)
+                        globalSpawnCounter = (globalSpawnCounter + 1) % 1000;
+                        spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
+                        
+                        // Broadcast updated counter to all nearby towers
+                        RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
+                        for (RobotInfo tower : nearbyTowers) {
+                            if (tower.type == UnitType.LEVEL_ONE_PAINT_TOWER || 
+                                tower.type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                                tower.type == UnitType.LEVEL_THREE_PAINT_TOWER) {
+                                if (rc.canSendMessage(tower.location, globalSpawnCounter)) {
+                                    rc.sendMessage(tower.location, globalSpawnCounter);
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            
+            // If Splasher couldn't be built (insufficient resources or no valid location),
+            // fall back to round-robin logic (SPLASHER, SOLDIER, MOPPER)
             // 0 = SPLASHER, 1 = SOLDIER, 2 = MOPPER
             // Try up to 3 types (one full cycle) to find one we can afford/build
             for (int typeAttempt = 0; typeAttempt < 3 && !built; typeAttempt++) {
