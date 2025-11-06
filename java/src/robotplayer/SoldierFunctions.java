@@ -635,11 +635,17 @@ public class SoldierFunctions {
                 rc.setTimelineMarker("Tower built", 0, 255, 0);
                 System.out.println("Built a paint tower at " + targetLoc + "!");
                 towerBuilt = true;
+            // This branch should allow the soldier to build a money tower.
+            // However, this tower is not being built at this time due to teams running out of chips
+            // This issue is being looked at for the next sprint.
             } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)) { // try to build a money tower
                 rc.completeTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
                 rc.setTimelineMarker("Tower built", 0, 255, 255);
                 System.out.println("Built a money tower at " + targetLoc + "!");
                 towerBuilt = true;
+            // This branch should allow the soldier to build a defense tower.
+            // However, this tower is not being built at this time due to teams running out of chips
+            // This issue is being looked at for the next sprint.
             } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc)) { // try to build a defense tower
                 rc.completeTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc);
                 rc.setTimelineMarker("Tower built", 255, 255, 0);
