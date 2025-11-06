@@ -515,6 +515,13 @@ public class RobotPlayer {
         int currentSplasherCount = getCurrentSplasherCount(rc);
         boolean quotaSavingNeeded = (currentSplasherCount < currentSplasherQuota) && (currentChips < 400);
         
+        // Log quota check details every turn for diagnosis
+        System.out.println("[SPLASHER_QUOTA_CHECK] Tower #" + towerID + " @ Round " + roundNum + 
+                          " | Splasher Count: " + currentSplasherCount + 
+                          " | Quota: " + currentSplasherQuota + 
+                          " | Chips: " + currentChips + 
+                          " | QuotaSavingNeeded: " + quotaSavingNeeded);
+        
         if (quotaSavingNeeded) {
             // Force saving state to ensure we can afford a Splasher (400 chips minimum)
             boolean previousSavingState = savingChips;
@@ -604,49 +611,75 @@ public class RobotPlayer {
             int baseCounter = Math.max(messageBase, roundBase);
             spawnIndex = calculateNextSpawnIndex(baseCounter + towerOffset);
             globalSpawnCounter = baseCounter + towerOffset;
+            System.out.println("[SPAWN_INDEX] Tower #" + towerID + " calculated from messages | maxCounterFromMessages: " + maxCounterFromMessages + 
+                              " | messageBase: " + messageBase + " | roundBase: " + roundBase + 
+                              " | baseCounter: " + baseCounter + " | towerOffset: " + towerOffset + 
+                              " | spawnIndex: " + spawnIndex + " | globalSpawnCounter: " + globalSpawnCounter);
         } else if (globalSpawnCounter >= 0) {
             // We have a previous counter - use it (it already includes location offset)
             // Just recalculate spawn index from it
             spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
+            System.out.println("[SPAWN_INDEX] Tower #" + towerID + " using previous counter | globalSpawnCounter: " + globalSpawnCounter + 
+                              " | spawnIndex: " + spawnIndex);
         } else {
             // First spawn - use round number + location offset
             int baseCounter = roundNum * 3;
             spawnIndex = calculateNextSpawnIndex(baseCounter + towerOffset);
             globalSpawnCounter = baseCounter + towerOffset;
+            System.out.println("[SPAWN_INDEX] Tower #" + towerID + " first spawn | roundNum: " + roundNum + 
+                              " | baseCounter: " + baseCounter + " | towerOffset: " + towerOffset + 
+                              " | spawnIndex: " + spawnIndex + " | globalSpawnCounter: " + globalSpawnCounter);
         }
+        
+        // Log what unit type spawnIndex maps to
+        UnitType mappedType = getUnitTypeForSpawnIndex(spawnIndex);
+        System.out.println("[SPAWN_INDEX] Tower #" + towerID + " spawnIndex " + spawnIndex + " maps to: " + mappedType);
         
         // Round-robin spawning: try to build each robot type in sequence
         // Skip production if saving chips for construction
         if (!savingChips) {
             // Log production decision with full context
-            System.out.println("[PRODUCTION] Tower #" + towerID + " attempting production (savingChips=false, chips: " + currentChips + ")");
+            int currentPaint = rc.getPaint();
+            System.out.println("[PRODUCTION] Tower #" + towerID + " attempting production @ Round " + roundNum + 
+                              " | savingChips=false | chips: " + currentChips + " | paint: " + currentPaint + 
+                              " | spawnIndex: " + spawnIndex + " | globalSpawnCounter: " + globalSpawnCounter);
             
             // ============================================================================================
             // P3.3: PRIORITIZE SPLASHER PRODUCTION
             // ============================================================================================
             // Before trying round-robin, check if we can build a Splasher (400 chips, 300 paint)
             // Splashers are highest priority for map coverage (70% win condition)
-            int currentPaint = rc.getPaint();
             boolean shouldPrioritizeSplasher = (currentChips >= 400 && currentPaint >= 300);
             
+            System.out.println("[SPLASHER_PRIORITY_CHECK] Tower #" + towerID + " | shouldPrioritizeSplasher: " + shouldPrioritizeSplasher + 
+                              " | chips >= 400: " + (currentChips >= 400) + " | paint >= 300: " + (currentPaint >= 300));
+            
             if (shouldPrioritizeSplasher) {
+                System.out.println("[SPLASHER_PRIORITY] Tower #" + towerID + " attempting to build SPLASHER (priority path)");
                 // Try to build Splasher first if resources allow
+                int directionsTried = 0;
                 for (int i = 0; i < directions.length && !built; i++) {
                     Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
                     MapLocation nextLoc = rc.getLocation().add(dir);
+                    directionsTried++;
                     
                     if (!rc.onTheMap(nextLoc)) {
+                        System.out.println("[SPLASHER_PRIORITY] Tower #" + towerID + " location " + nextLoc + " not on map");
                         continue;
                     }
                     
-                    if (rc.canBuildRobot(UnitType.SPLASHER, nextLoc)) {
+                    boolean canBuild = rc.canBuildRobot(UnitType.SPLASHER, nextLoc);
+                    System.out.println("[SPLASHER_PRIORITY] Tower #" + towerID + " canBuildRobot(SPLASHER, " + nextLoc + "): " + canBuild);
+                    
+                    if (canBuild) {
                         rc.buildRobot(UnitType.SPLASHER, nextLoc);
-                        System.out.println("[SPLASHER_PRIORITY] BUILT A SPLASHER at " + nextLoc + " (prioritized production, chips: " + currentChips + ", paint: " + currentPaint + ")");
+                        System.out.println("[SPLASHER_PRIORITY] ✓ BUILT A SPLASHER at " + nextLoc + " (prioritized production, chips: " + currentChips + ", paint: " + currentPaint + ")");
                         built = true;
                         
                         // Increment global counter for this tower (maintains location offset)
                         globalSpawnCounter = (globalSpawnCounter + 1) % 1000;
                         spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
+                        System.out.println("[SPLASHER_PRIORITY] Updated spawnIndex: " + spawnIndex + " | globalSpawnCounter: " + globalSpawnCounter);
                         
                         // Broadcast updated counter to all nearby towers
                         RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
@@ -662,77 +695,118 @@ public class RobotPlayer {
                         break;
                     }
                 }
+                
+                if (!built) {
+                    System.out.println("[SPLASHER_PRIORITY] ✗ Failed to build SPLASHER after trying " + directionsTried + " directions - falling back to round-robin");
+                }
+            } else {
+                System.out.println("[SPLASHER_PRIORITY] Tower #" + towerID + " skipping prioritization (insufficient resources) - using round-robin");
             }
             
             // If Splasher couldn't be built (insufficient resources or no valid location),
             // fall back to round-robin logic (SPLASHER, SOLDIER, MOPPER)
             // 0 = SPLASHER, 1 = SOLDIER, 2 = MOPPER
             // Try up to 3 types (one full cycle) to find one we can afford/build
-            for (int typeAttempt = 0; typeAttempt < 3 && !built; typeAttempt++) {
-                UnitType typeToBuild = getUnitTypeForSpawnIndex(spawnIndex);
-                String typeName = getTypeNameForSpawnIndex(spawnIndex);
+            if (!built) {
+                System.out.println("[ROUND_ROBIN] Tower #" + towerID + " entering round-robin fallback | spawnIndex: " + spawnIndex + 
+                                  " | globalSpawnCounter: " + globalSpawnCounter);
                 
-                // Try all 8 directions to find a valid build spot for this type
-                boolean canBuildThisType = false;
-                for (int i = 0; i < directions.length && !built; i++) {
-                    Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
-                    MapLocation nextLoc = rc.getLocation().add(dir);
+                for (int typeAttempt = 0; typeAttempt < 3 && !built; typeAttempt++) {
+                    UnitType typeToBuild = getUnitTypeForSpawnIndex(spawnIndex);
+                    String typeName = getTypeNameForSpawnIndex(spawnIndex);
                     
-                    // Check if location is on the map and passable
-                    if (!rc.onTheMap(nextLoc)) {
-                        continue;
+                    System.out.println("[ROUND_ROBIN] Tower #" + towerID + " attempt " + (typeAttempt + 1) + "/3 | trying to build: " + typeName + 
+                                      " (spawnIndex: " + spawnIndex + ")");
+                    
+                    // Check resource requirements for this unit type
+                    int chipsNeeded = 0;
+                    int paintNeeded = 0;
+                    if (typeToBuild == UnitType.SPLASHER) {
+                        chipsNeeded = 400;
+                        paintNeeded = 300;
+                    } else if (typeToBuild == UnitType.SOLDIER) {
+                        chipsNeeded = 250;
+                        paintNeeded = 200;
+                    } else if (typeToBuild == UnitType.MOPPER) {
+                        chipsNeeded = 300;
+                        paintNeeded = 100;
                     }
                     
-                    // Try to build the current robot type
-                    if (rc.canBuildRobot(typeToBuild, nextLoc)) {
-                        rc.buildRobot(typeToBuild, nextLoc);
-                        System.out.println("BUILT A " + typeName + " at " + nextLoc + " (round-robin index: " + spawnIndex + ", global counter: " + globalSpawnCounter + ")");
-                        built = true;
-                        canBuildThisType = true;
+                    boolean hasResources = (currentChips >= chipsNeeded && currentPaint >= paintNeeded);
+                    System.out.println("[ROUND_ROBIN] Tower #" + towerID + " | " + typeName + " | chips: " + currentChips + " >= " + chipsNeeded + ": " + (currentChips >= chipsNeeded) + 
+                                      " | paint: " + currentPaint + " >= " + paintNeeded + ": " + (currentPaint >= paintNeeded) + 
+                                      " | hasResources: " + hasResources);
+                    
+                    // Try all 8 directions to find a valid build spot for this type
+                    boolean canBuildThisType = false;
+                    int directionsTried = 0;
+                    for (int i = 0; i < directions.length && !built; i++) {
+                        Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+                        MapLocation nextLoc = rc.getLocation().add(dir);
+                        directionsTried++;
                         
-                        // Increment global counter for this tower (maintains location offset)
-                        // Each tower tracks its own counter, preventing synchronization
-                        globalSpawnCounter = (globalSpawnCounter + 1) % 1000;
-                        spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
-                        
-                        // Broadcast updated counter to all nearby towers
-                        RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
-                        for (RobotInfo tower : nearbyTowers) {
-                            if (tower.type == UnitType.LEVEL_ONE_PAINT_TOWER || 
-                                tower.type == UnitType.LEVEL_TWO_PAINT_TOWER ||
-                                tower.type == UnitType.LEVEL_THREE_PAINT_TOWER) {
-                                if (rc.canSendMessage(tower.location, globalSpawnCounter)) {
-                                    rc.sendMessage(tower.location, globalSpawnCounter);
-                                }
-                            }
+                        // Check if location is on the map and passable
+                        if (!rc.onTheMap(nextLoc)) {
+                            continue;
                         }
                         
-                        break; // Exit the direction loop since we successfully built
+                        // Try to build the current robot type
+                        boolean canBuild = rc.canBuildRobot(typeToBuild, nextLoc);
+                        if (canBuild) {
+                            rc.buildRobot(typeToBuild, nextLoc);
+                            System.out.println("[ROUND_ROBIN] ✓ BUILT A " + typeName + " at " + nextLoc + 
+                                              " (round-robin index: " + spawnIndex + ", global counter: " + globalSpawnCounter + ")");
+                            built = true;
+                            canBuildThisType = true;
+                            
+                            // Increment global counter for this tower (maintains location offset)
+                            // Each tower tracks its own counter, preventing synchronization
+                            globalSpawnCounter = (globalSpawnCounter + 1) % 1000;
+                            spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
+                            System.out.println("[ROUND_ROBIN] Updated spawnIndex: " + spawnIndex + " | globalSpawnCounter: " + globalSpawnCounter);
+                            
+                            // Broadcast updated counter to all nearby towers
+                            RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
+                            for (RobotInfo tower : nearbyTowers) {
+                                if (tower.type == UnitType.LEVEL_ONE_PAINT_TOWER || 
+                                    tower.type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                                    tower.type == UnitType.LEVEL_THREE_PAINT_TOWER) {
+                                    if (rc.canSendMessage(tower.location, globalSpawnCounter)) {
+                                        rc.sendMessage(tower.location, globalSpawnCounter);
+                                    }
+                                }
+                            }
+                            
+                            break; // Exit the direction loop since we successfully built
+                        }
+                    }
+                    
+                    // If we couldn't build this type at any location, move to next type
+                    if (!canBuildThisType) {
+                        System.out.println("[ROUND_ROBIN] ✗ Failed to build " + typeName + " after trying " + directionsTried + " directions | " +
+                                          "chips: " + currentChips + " | paint: " + currentPaint + 
+                                          " | actionReady: " + rc.isActionReady() + " | moving to next type");
+                        spawnIndex = (spawnIndex + 1) % 3;
+                        System.out.println("[ROUND_ROBIN] Next spawnIndex: " + spawnIndex);
                     }
                 }
                 
-                // If we couldn't build this type at any location, move to next type
-                if (!canBuildThisType) {
-                    spawnIndex = (spawnIndex + 1) % 3;
-                    // Only log failures occasionally to avoid memory issues
-                    if (turnCount % 10 == 0) {
-                        System.out.println("Cannot build " + typeName + " - Paint: " + rc.getPaint() + 
-                                         ", Action ready: " + rc.isActionReady() + ", trying next type");
-                    }
+                if (!built) {
+                    System.out.println("[ROUND_ROBIN] ✗✗ FAILED to build any robot this turn after trying all 3 types | " +
+                                      "chips: " + currentChips + " | paint: " + currentPaint + 
+                                      " | actionReady: " + rc.isActionReady() + " | next spawnIndex: " + spawnIndex);
                 }
-            }
-            
-            if (!built && turnCount % 50 == 0) {
-                System.out.println("Failed to build any robot this turn (next type: " + spawnIndex + ")");
             }
         } else {
             // Production halted due to chip saving
             int haltChips = rc.getChips();
+            int haltPaint = rc.getPaint();
+            System.out.println("[PRODUCTION] Tower #" + towerID + " @ Round " + roundNum + " SKIPPED production | " +
+                              "savingChips=true | chips: " + haltChips + " | paint: " + haltPaint + 
+                              " | spawnIndex: " + spawnIndex + " | globalSpawnCounter: " + globalSpawnCounter);
             if (turnCount % 20 == 0) {
                 System.out.println("[SAVE_CHIPS] Tower #" + towerID + " production HALTED - saving chips for construction (chips: " + haltChips + " < 1400, savingChips=true)");
             }
-            // Also log when we check saving state but chips are low
-            System.out.println("[PRODUCTION] Tower #" + towerID + " at " + towerLoc + " SKIPPED production (savingChips=true, chips: " + haltChips + " < 1400)");
         }
 
         // TODO: can we attack other bots?

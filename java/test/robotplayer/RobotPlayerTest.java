@@ -124,6 +124,7 @@ public class RobotPlayerTest {
         when(rc.getRoundNum()).thenReturn(1, 1, 1, 2, 2, 2);
         
         // Mock chips >= 1400 to allow production (auto-save won't trigger)
+        // Also chips >= 400 and paint >= 300 means Splasher prioritization will activate
         when(rc.getChips()).thenReturn(1500, 1500, 1500, 1500, 1500, 1500);
         
         // Mock a valid build location
@@ -138,26 +139,22 @@ public class RobotPlayerTest {
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
         // Mock other necessary methods
-        when(rc.getPaint()).thenReturn(1000);
+        when(rc.getPaint()).thenReturn(1000); // Paint >= 300, so Splasher prioritization is active
         when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
         
-        // Calculate expected sequence based on location hash = 0 and round numbers
-        // Location (0, 0): locationHash = ((0 * 73856093) ^ (0 * 19349663)) % 3 = 0
-        // Round 1: baseCounter = 1 * 3 = 3, spawnIndex = (3 + 0) % 3 = 0 → SPLASHER
-        // After increment: globalSpawnCounter = 4, spawnIndex = 4 % 3 = 1 → SOLDIER
-        // After increment: globalSpawnCounter = 5, spawnIndex = 5 % 3 = 2 → MOPPER
-        // Round 2: baseCounter = 2 * 3 = 6, but globalSpawnCounter is already 6, spawnIndex = 6 % 3 = 0 → SPLASHER
-        // After increment: globalSpawnCounter = 7, spawnIndex = 7 % 3 = 1 → SOLDIER
-        // After increment: globalSpawnCounter = 8, spawnIndex = 8 % 3 = 2 → MOPPER
-        
-        // Expected sequence: SPLASHER, SOLDIER, MOPPER, SPLASHER, SOLDIER, MOPPER
+        // Calculate expected sequence with P3.3 Splasher prioritization
+        // With chips >= 400 and paint >= 300, Splashers are prioritized before round-robin
+        // Since the test has sufficient resources, Splashers will be built every time
+        // Expected sequence: All SPLASHER (due to prioritization when resources allow)
         UnitType[] expectedSequence = {
             UnitType.SPLASHER,
-            UnitType.SOLDIER,
-            UnitType.MOPPER,
             UnitType.SPLASHER,
-            UnitType.SOLDIER,
-            UnitType.MOPPER
+            UnitType.SPLASHER,
+            UnitType.SPLASHER,
+            UnitType.SPLASHER,
+            UnitType.SPLASHER
         };
         
         // Call runTower multiple times and capture buildRobot calls
@@ -217,19 +214,106 @@ public class RobotPlayerTest {
         // Mock other necessary methods
         when(rc.getPaint()).thenReturn(1000);
         when(rc.isActionReady()).thenReturn(true);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
         
         // First: cannot build SPLASHER (index 0), can build SOLDIER (index 1)
+        // With prioritization: tries SPLASHER first (priority), fails, then falls back to round-robin
+        // Round-robin will also try SPLASHER (spawnIndex 0), fail, then try SOLDIER (spawnIndex 1), succeed
         when(rc.canBuildRobot(eq(UnitType.SPLASHER), any(MapLocation.class))).thenReturn(false);
         when(rc.canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class))).thenReturn(true);
         when(rc.canBuildRobot(eq(UnitType.MOPPER), any(MapLocation.class))).thenReturn(false);
         
-        // Call runTower - should try SPLASHER first, fail, then try SOLDIER and succeed
+        // Call runTower - should try SPLASHER first (priority), fail, then fall back to round-robin
+        // Round-robin will try SPLASHER, fail, then try SOLDIER and succeed
         RobotPlayer.runTower(rc);
         
-        // Verify it tried SPLASHER (failed) and then SOLDIER (succeeded)
+        // Verify it tried SPLASHER (failed - from both priority and round-robin) and then SOLDIER (succeeded)
         verify(rc, atLeastOnce()).canBuildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
         verify(rc, atLeastOnce()).canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
         verify(rc, times(1)).buildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
+    }
+
+    /**
+     * Test that round-robin logic still works when resources are insufficient for Splasher prioritization
+     * (chips < 400 or paint < 300)
+     */
+    @Test
+    public void testRunTowerRoundRobinWhenInsufficientResources() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSplasherCount = -1; // Reset Splasher count
+
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Setup mock to be a tower
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Mock location - use (0, 0) to get locationHash = 0
+        MapLocation towerLocation = new MapLocation(0, 0);
+        when(rc.getLocation()).thenReturn(towerLocation);
+        
+        // Mock round number
+        when(rc.getRoundNum()).thenReturn(1, 1, 1);
+        
+        // Mock chips >= 1400 to allow production (no auto-saving)
+        when(rc.getChips()).thenReturn(1500, 1500, 1500);
+        
+        // Mock paint < 300 to disable Splasher prioritization
+        // Prioritization requires chips >= 400 AND paint >= 300
+        // With paint < 300, prioritization is disabled, so round-robin will work
+        when(rc.getPaint()).thenReturn(200); // Paint < 300, so no Splasher priority
+        
+        // Mock a valid build location
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // Mock senseNearbyRobots to return empty array
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Mock other necessary methods
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Expected sequence: round-robin should work normally since prioritization is disabled
+        // Location (0, 0): locationHash = 0
+        // Round 1: baseCounter = 1 * 3 = 3, spawnIndex = (3 + 0) % 3 = 0 → SPLASHER
+        // After increment: globalSpawnCounter = 4, spawnIndex = 4 % 3 = 1 → SOLDIER
+        // After increment: globalSpawnCounter = 5, spawnIndex = 5 % 3 = 2 → MOPPER
+        UnitType[] expectedSequence = {
+            UnitType.SPLASHER,
+            UnitType.SOLDIER,
+            UnitType.MOPPER
+        };
+        
+        // Call runTower multiple times and capture buildRobot calls
+        ArgumentCaptor<UnitType> unitTypeCaptor = ArgumentCaptor.forClass(UnitType.class);
+        
+        for (int i = 0; i < expectedSequence.length; i++) {
+            RobotPlayer.runTower(rc);
+        }
+        
+        // Verify all calls were made and check the sequence
+        verify(rc, times(expectedSequence.length)).buildRobot(unitTypeCaptor.capture(), any(MapLocation.class));
+        
+        // Get all captured values
+        java.util.List<UnitType> capturedTypes = unitTypeCaptor.getAllValues();
+        
+        // Verify each build matches expected sequence
+        for (int i = 0; i < expectedSequence.length; i++) {
+            assertEquals("Build " + (i + 1) + " should be " + expectedSequence[i] + " (round-robin, insufficient resources for prioritization)",
+                    expectedSequence[i], capturedTypes.get(i));
+        }
     }
 
     // =====================================================================================================
