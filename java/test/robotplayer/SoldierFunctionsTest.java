@@ -964,6 +964,7 @@ public class SoldierFunctionsTest {
         
         // Mock findNearestTower for broadcastSaveChipsSignal (no towers nearby)
         when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
         when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
@@ -1005,6 +1006,7 @@ public class SoldierFunctionsTest {
         
         // Mock findNearestTower for broadcastSaveChipsSignal (no towers nearby)
         when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
         when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
@@ -1046,6 +1048,7 @@ public class SoldierFunctionsTest {
         
         // Mock findNearestTower for broadcastSaveChipsSignal (no towers nearby)
         when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
         when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
@@ -1149,6 +1152,7 @@ public class SoldierFunctionsTest {
         
         // Mock findNearestTower for broadcastSaveChipsSignal (no towers nearby)
         when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
         when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
