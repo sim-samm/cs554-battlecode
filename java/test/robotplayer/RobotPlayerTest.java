@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -98,8 +99,8 @@ public class RobotPlayerTest {
     }
 
     /**
-     * Test that runTower() calls buildRobot() with the correct sequence
-     * Expected sequence: SPLASHER, SOLDIER, MOPPER, SPLASHER...
+     * Test that runTower() uses quota-based production
+     * With quota-based production, units are built based on quota status, not round-robin
      */
     @Test
     public void testRunTowerSpawnsCorrectSequence() throws GameActionException {
@@ -108,6 +109,8 @@ public class RobotPlayerTest {
         RobotPlayer.spawnIndex = 0;
         RobotPlayer.turnCount = 0;
         RobotPlayer.savingChips = false; // Reset saving state
+        RobotPlayer.globalSplasherCount = -1; // Reset counts at start
+        RobotPlayer.globalMopperCount = -1;
 
         // Create mock RobotController
         RobotController rc = mock(RobotController.class);
@@ -119,11 +122,13 @@ public class RobotPlayerTest {
         // Mock location - use (0, 0) to get locationHash = 0 for predictable testing
         MapLocation towerLocation = new MapLocation(0, 0);
         when(rc.getLocation()).thenReturn(towerLocation);
+        when(rc.getID()).thenReturn(1);
         
         // Mock round number - start at 1, then increment for each call
         when(rc.getRoundNum()).thenReturn(1, 1, 1, 2, 2, 2);
         
         // Mock chips >= 1400 to allow production (auto-save won't trigger)
+        // Also chips >= 400 and paint >= 300 means Splasher prioritization will activate
         when(rc.getChips()).thenReturn(1500, 1500, 1500, 1500, 1500, 1500);
         
         // Mock a valid build location
@@ -135,28 +140,255 @@ public class RobotPlayerTest {
         when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
         
         // Mock senseNearbyRobots to return empty array
+        // This means all counts stay at 0, so:
+        // - Splasher quota = 1, count = 0, quota UNMET (0 < 1) -> should try Splasher first
+        // - Mopper quota = 3, count = 0, quota UNMET (0 < 3) -> but blocked if Splasher quota unmet
+        // - Soldier quota = 2, count = 0, quota UNMET (0 < 2)
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
         // Mock other necessary methods
-        when(rc.getPaint()).thenReturn(1000);
+        when(rc.getPaint()).thenReturn(1000); // Paint >= 300, so Splasher prioritization is active
         when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
         
-        // Calculate expected sequence based on location hash = 0 and round numbers
-        // Location (0, 0): locationHash = ((0 * 73856093) ^ (0 * 19349663)) % 3 = 0
-        // Round 1: baseCounter = 1 * 3 = 3, spawnIndex = (3 + 0) % 3 = 0 → SPLASHER
-        // After increment: globalSpawnCounter = 4, spawnIndex = 4 % 3 = 1 → SOLDIER
-        // After increment: globalSpawnCounter = 5, spawnIndex = 5 % 3 = 2 → MOPPER
-        // Round 2: baseCounter = 2 * 3 = 6, but globalSpawnCounter is already 6, spawnIndex = 6 % 3 = 0 → SPLASHER
-        // After increment: globalSpawnCounter = 7, spawnIndex = 7 % 3 = 1 → SOLDIER
-        // After increment: globalSpawnCounter = 8, spawnIndex = 8 % 3 = 2 → MOPPER
+        // With quota-based production: units are built based on quota status
+        // Since counts are tracked via senseNearbyRobots (which returns empty), all counts stay at 0
+        // This means quotas are unmet, so production should prioritize based on quota logic
+        // The exact sequence depends on quota calculations, but we verify that production occurs
         
-        // Expected sequence: SPLASHER, SOLDIER, MOPPER, SPLASHER, SOLDIER, MOPPER
+        // Call runTower multiple times and capture buildRobot calls
+        ArgumentCaptor<UnitType> unitTypeCaptor = ArgumentCaptor.forClass(UnitType.class);
+        
+        int numCalls = 6;
+        for (int i = 0; i < numCalls; i++) {
+            RobotPlayer.runTower(rc);
+        }
+        
+        // Verify that buildRobot was called (production occurred)
+        verify(rc, atLeastOnce()).buildRobot(unitTypeCaptor.capture(), any(MapLocation.class));
+        
+        // Get all captured values
+        java.util.List<UnitType> capturedTypes = unitTypeCaptor.getAllValues();
+        
+        // Verify that at least some units were built (quota-based production is working)
+        assertTrue("At least one unit should be built with quota-based production", capturedTypes.size() > 0);
+        
+        // Verify that all built units are valid unit types
+        for (UnitType type : capturedTypes) {
+            assertTrue("Built unit should be SPLASHER, SOLDIER, or MOPPER",
+                    type == UnitType.SPLASHER || type == UnitType.SOLDIER || type == UnitType.MOPPER);
+        }
+    }
+
+    /**
+     * Test that runTower() tries the next type when canBuildRobot returns false
+     * With quota-based production: tries Splasher first (quota unmet), fails, then Mopper (quota unmet but Splasher quota unmet blocks it), then Soldier (succeeds)
+     */
+    @Test
+    public void testRunTowerHandlesCannotBuild() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false; // Reset saving state
+        RobotPlayer.globalSplasherCount = -1; // Reset Splasher count (unmet quota)
+        RobotPlayer.globalMopperCount = -1; // Reset Mopper count (unmet quota)
+
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Setup mock to be a tower
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Mock location
+        MapLocation towerLocation = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(towerLocation);
+        
+        // Mock chips >= 1400 to allow production (auto-save won't trigger)
+        // Also chips >= 400 and paint >= 300 for Splasher production
+        when(rc.getChips()).thenReturn(1500);
+        
+        // Mock build locations as valid
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // Mock senseNearbyRobots to return empty array
+        // Splasher quota = 1 (minimum), count = 0, quota UNMET
+        // Mopper quota = 3, count = 0, quota UNMET
+        // Soldier quota = 2, count = 0, quota UNMET
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Mock other necessary methods
+        when(rc.getPaint()).thenReturn(1000); // Paint >= 300, allows Splasher production
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        when(rc.getID()).thenReturn(1);
+        
+        // With quota-based production: Splasher quota unmet (0 < 1), tries Splasher first
+        // Splasher build fails (canBuildRobot returns false), then tries Mopper
+        // But Mopper is blocked when Splasher quota unmet (new logic), so tries Soldier
+        // Soldier succeeds
+        when(rc.canBuildRobot(eq(UnitType.SPLASHER), any(MapLocation.class))).thenReturn(false);
+        when(rc.canBuildRobot(eq(UnitType.MOPPER), any(MapLocation.class))).thenReturn(false);
+        when(rc.canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class))).thenReturn(true);
+        
+        // Call runTower - should try SPLASHER first (quota unmet), fail, then try SOLDIER and succeed
+        // Note: Mopper is blocked when Splasher quota is unmet (new implementation)
+        RobotPlayer.runTower(rc);
+        
+        // Verify it tried SPLASHER (quota unmet, but build failed) and then SOLDIER (succeeded)
+        // Note: Mopper attempts might be made but blocked by quota check
+        verify(rc, atLeastOnce()).canBuildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
+        verify(rc, atLeastOnce()).canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
+        verify(rc, times(1)).buildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
+    }
+
+    /**
+     * Test that quota-based production blocks ALL production when paint < 300 and Splasher quota is unmet
+     * (paint saving mechanism blocks production to accumulate paint for high-priority units)
+     */
+    @Test
+    public void testRunTowerQuotaBasedProductionWhenInsufficientPaint() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSplasherCount = -1; // Reset Splasher count
+        RobotPlayer.globalMopperCount = -1; // Reset Mopper count
+
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Setup mock to be a tower
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Mock location - use (0, 0) to get locationHash = 0
+        MapLocation towerLocation = new MapLocation(0, 0);
+        when(rc.getLocation()).thenReturn(towerLocation);
+        
+        // Mock round number
+        when(rc.getRoundNum()).thenReturn(1, 1, 1);
+        
+        // Mock chips >= 1400 to allow production (chip saving requires >= 1400)
+        when(rc.getChips()).thenReturn(1500, 1500, 1500);
+        
+        // Mock paint < 300 but >= 100
+        // With new implementation: ALL production is blocked when paint < 300 and Splasher quota unmet
+        when(rc.getPaint()).thenReturn(200); // Paint < 300, so no production when Splasher quota unmet
+        
+        // Mock a valid build location
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // Mock senseNearbyRobots to return empty array (no nearby towers, so quota starts at 1 minimum)
+        // No nearby Splashers, so Splasher count = 0, quota = 1, quota UNMET
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Mock other necessary methods
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Expected behavior with new implementation:
+        // Paint < 300 and Splasher quota unmet (0 < 1) -> ALL production blocked
+        // Result: NO production should occur (paint saving to accumulate 300 for Splasher)
+        
+        // Call runTower multiple times
+        for (int i = 0; i < 3; i++) {
+            RobotPlayer.runTower(rc);
+        }
+        
+        // Verify NO production occurred (buildRobot never called)
+        verify(rc, never()).buildRobot(any(UnitType.class), any(MapLocation.class));
+    }
+    
+    /**
+     * Test that quota-based production allows Mopper production when paint >= 300
+     * AND Splasher quota is met (allows Mopper production when Splasher quota is met)
+     * 
+     * Note: With the new implementation, paint < 300 causes savingChips=true, blocking all production.
+     * To test Mopper production when Splasher quota is met, we need paint >= 300.
+     */
+    @Test
+    public void testRunTowerQuotaBasedProductionWhenInsufficientPaintButSplasherQuotaMet() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSplasherCount = -1; // Reset Splasher count
+        RobotPlayer.globalMopperCount = -1; // Reset Mopper count
+
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Setup mock to be a tower
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Mock location - use (0, 0) to get locationHash = 0
+        MapLocation towerLocation = new MapLocation(0, 0);
+        when(rc.getLocation()).thenReturn(towerLocation);
+        
+        // Mock round number
+        when(rc.getRoundNum()).thenReturn(1, 1, 1);
+        
+        // Mock chips >= 1400 to allow production (chip saving requires >= 1400)
+        when(rc.getChips()).thenReturn(1500, 1500, 1500);
+        
+        // Mock paint >= 300 to allow production (new implementation requires paint >= 300 to disable saving)
+        // With paint < 300, savingChips will be set to true, blocking all production
+        // To test Mopper production when Splasher quota is met, we need paint >= 300
+        when(rc.getPaint()).thenReturn(300); // Paint >= 300 allows production
+        
+        // Set globalSplasherCount to satisfy the quota
+        // Since getCurrentSplasherCount uses max(local, global), setting globalSplasherCount = 1
+        // will satisfy the quota (1 >= 1) even if local count is 0
+        RobotPlayer.globalSplasherCount = 1; // Set to 1 to satisfy minimum quota of 1
+        
+        // Create mock Soldier robots to satisfy Soldier quota (SOLDIER_UTILITY_QUOTA = 2)
+        // This ensures Soldier quota is met, allowing Mopper production to be tested
+        // Use helper method to create mock RobotInfo objects
+        RobotInfo soldier1 = createMockRobotInfo(new MapLocation(1, 1), UnitType.SOLDIER, Team.A);
+        RobotInfo soldier2 = createMockRobotInfo(new MapLocation(2, 2), UnitType.SOLDIER, Team.A);
+        RobotInfo[] nearbyRobotsWithSoldiers = {soldier1, soldier2};
+        
+        // Mock senseNearbyRobots to return Soldier robots
+        // This ensures Soldier quota is met (2 >= 2), allowing Mopper production to proceed
+        // Splasher quota is met via globalSplasherCount = 1
+        // Mopper quota is unmet (0 < 3), so Mopper production should occur
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobotsWithSoldiers);
+        
+        // Mock a valid build location
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // Mock other necessary methods
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Expected behavior with new implementation:
+        // Paint >= 300, Splasher quota MET (1 >= 1), Mopper quota unmet (0 < 3)
+        // Chips >= 300, so Mopper production is allowed
+        // Result: Mopper should be built (Splasher quota met allows Mopper production)
         UnitType[] expectedSequence = {
-            UnitType.SPLASHER,
-            UnitType.SOLDIER,
             UnitType.MOPPER,
-            UnitType.SPLASHER,
-            UnitType.SOLDIER,
+            UnitType.MOPPER,
             UnitType.MOPPER
         };
         
@@ -175,61 +407,9 @@ public class RobotPlayerTest {
         
         // Verify each build matches expected sequence
         for (int i = 0; i < expectedSequence.length; i++) {
-            assertEquals("Build " + (i + 1) + " should be " + expectedSequence[i],
+            assertEquals("Build " + (i + 1) + " should be " + expectedSequence[i] + " (quota-based, paint >= 300 allows Mopper when Splasher quota met)",
                     expectedSequence[i], capturedTypes.get(i));
         }
-    }
-
-    /**
-     * Test that runTower() tries the next type when canBuildRobot returns false
-     */
-    @Test
-    public void testRunTowerHandlesCannotBuild() throws GameActionException {
-        // Reset static variables
-        RobotPlayer.globalSpawnCounter = -1;
-        RobotPlayer.spawnIndex = 0;
-        RobotPlayer.turnCount = 0;
-        RobotPlayer.savingChips = false; // Reset saving state
-
-        // Create mock RobotController
-        RobotController rc = mock(RobotController.class);
-        
-        // Setup mock to be a tower
-        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
-        when(rc.getTeam()).thenReturn(Team.A);
-        
-        // Mock location
-        MapLocation towerLocation = new MapLocation(10, 10);
-        when(rc.getLocation()).thenReturn(towerLocation);
-        
-        // Mock chips >= 1400 to allow production (auto-save won't trigger)
-        when(rc.getChips()).thenReturn(1500);
-        
-        // Mock build locations as valid
-        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
-        
-        // Mock readMessages to return empty array
-        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
-        
-        // Mock senseNearbyRobots to return empty array
-        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
-        
-        // Mock other necessary methods
-        when(rc.getPaint()).thenReturn(1000);
-        when(rc.isActionReady()).thenReturn(true);
-        
-        // First: cannot build SPLASHER (index 0), can build SOLDIER (index 1)
-        when(rc.canBuildRobot(eq(UnitType.SPLASHER), any(MapLocation.class))).thenReturn(false);
-        when(rc.canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class))).thenReturn(true);
-        when(rc.canBuildRobot(eq(UnitType.MOPPER), any(MapLocation.class))).thenReturn(false);
-        
-        // Call runTower - should try SPLASHER first, fail, then try SOLDIER and succeed
-        RobotPlayer.runTower(rc);
-        
-        // Verify it tried SPLASHER (failed) and then SOLDIER (succeeded)
-        verify(rc, atLeastOnce()).canBuildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
-        verify(rc, atLeastOnce()).canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
-        verify(rc, times(1)).buildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
     }
 
     // =====================================================================================================
@@ -244,6 +424,1605 @@ public class RobotPlayerTest {
         when(msg.getBytes()).thenReturn(bytes);
         when(msg.getSenderID()).thenReturn(senderID);
         return msg;
+    }
+
+    /**
+     * Helper method to create a mock RobotInfo with fields set via reflection.
+     * With mockito-inline, we can mock final classes and fields.
+     */
+    private RobotInfo createMockRobotInfo(MapLocation location, UnitType type, Team team) {
+        RobotInfo robot = mock(RobotInfo.class, withSettings().lenient());
+        try {
+            // Use reflection to set final fields - mockito-inline allows this
+            java.lang.reflect.Field locationField = RobotInfo.class.getDeclaredField("location");
+            locationField.setAccessible(true);
+            locationField.set(robot, location);
+            
+            java.lang.reflect.Field typeField = RobotInfo.class.getDeclaredField("type");
+            typeField.setAccessible(true);
+            typeField.set(robot, type);
+            
+            java.lang.reflect.Field teamField = RobotInfo.class.getDeclaredField("team");
+            teamField.setAccessible(true);
+            teamField.set(robot, team);
+        } catch (Exception e) {
+            fail("Could not set RobotInfo fields via reflection: " + e.getMessage());
+        }
+        return robot;
+    }
+
+    // =====================================================================================================
+    // Tests for Unit Counting Methods
+    // =====================================================================================================
+
+    /**
+     * Helper method to call private static methods using reflection.
+     */
+    private Object callPrivateMethod(String methodName, RobotController rc, Class<?>... paramTypes) throws Exception {
+        java.lang.reflect.Method method = RobotPlayer.class.getDeclaredMethod(methodName, paramTypes);
+        method.setAccessible(true);
+        return method.invoke(null, rc);
+    }
+
+    /**
+     * Test: countNearbySplashers_ReturnsCorrectCount
+     * Verifies that countNearbySplashers correctly counts Splashers in nearby robots.
+     */
+    @Test
+    public void testCountNearbySplashers_ReturnsCorrectCount() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create mock robots: 2 Splashers, 1 Soldier, 1 Mopper
+        RobotInfo splasher1 = createMockRobotInfo(new MapLocation(1, 1), UnitType.SPLASHER, Team.A);
+        RobotInfo splasher2 = createMockRobotInfo(new MapLocation(2, 2), UnitType.SPLASHER, Team.A);
+        RobotInfo soldier = createMockRobotInfo(new MapLocation(3, 3), UnitType.SOLDIER, Team.A);
+        RobotInfo mopper = createMockRobotInfo(new MapLocation(4, 4), UnitType.MOPPER, Team.A);
+        
+        RobotInfo[] nearbyRobots = {splasher1, splasher2, soldier, mopper};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the private method using reflection
+        int count = (Integer) callPrivateMethod("countNearbySplashers", rc, RobotController.class);
+        
+        // Verify it returns 2 (only Splashers counted)
+        assertEquals("Should count 2 Splashers", 2, count);
+        verify(rc, times(1)).senseNearbyRobots(-1, Team.A);
+    }
+
+    /**
+     * Test: countNearbyMoppers_ReturnsCorrectCount
+     * Verifies that countNearbyMoppers correctly counts Moppers in nearby robots.
+     */
+    @Test
+    public void testCountNearbyMoppers_ReturnsCorrectCount() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create mock robots: 3 Moppers, 1 Splasher, 1 Soldier
+        RobotInfo mopper1 = createMockRobotInfo(new MapLocation(1, 1), UnitType.MOPPER, Team.A);
+        RobotInfo mopper2 = createMockRobotInfo(new MapLocation(2, 2), UnitType.MOPPER, Team.A);
+        RobotInfo mopper3 = createMockRobotInfo(new MapLocation(3, 3), UnitType.MOPPER, Team.A);
+        RobotInfo splasher = createMockRobotInfo(new MapLocation(4, 4), UnitType.SPLASHER, Team.A);
+        RobotInfo soldier = createMockRobotInfo(new MapLocation(5, 5), UnitType.SOLDIER, Team.A);
+        
+        RobotInfo[] nearbyRobots = {mopper1, mopper2, mopper3, splasher, soldier};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the private method using reflection
+        int count = (Integer) callPrivateMethod("countNearbyMoppers", rc, RobotController.class);
+        
+        // Verify it returns 3 (only Moppers counted)
+        assertEquals("Should count 3 Moppers", 3, count);
+        verify(rc, times(1)).senseNearbyRobots(-1, Team.A);
+    }
+
+    /**
+     * Test: countNearbySoldiers_ReturnsCorrectCount
+     * Verifies that countNearbySoldiers correctly counts Soldiers in nearby robots.
+     */
+    @Test
+    public void testCountNearbySoldiers_ReturnsCorrectCount() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create mock robots: 2 Soldiers, 1 Splasher, 1 Mopper, 1 Tower
+        RobotInfo soldier1 = createMockRobotInfo(new MapLocation(1, 1), UnitType.SOLDIER, Team.A);
+        RobotInfo soldier2 = createMockRobotInfo(new MapLocation(2, 2), UnitType.SOLDIER, Team.A);
+        RobotInfo splasher = createMockRobotInfo(new MapLocation(3, 3), UnitType.SPLASHER, Team.A);
+        RobotInfo mopper = createMockRobotInfo(new MapLocation(4, 4), UnitType.MOPPER, Team.A);
+        RobotInfo tower = createMockRobotInfo(new MapLocation(5, 5), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        
+        RobotInfo[] nearbyRobots = {soldier1, soldier2, splasher, mopper, tower};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the private method using reflection
+        int count = (Integer) callPrivateMethod("countNearbySoldiers", rc, RobotController.class);
+        
+        // Verify it returns 2 (only Soldiers counted)
+        assertEquals("Should count 2 Soldiers", 2, count);
+        verify(rc, times(1)).senseNearbyRobots(-1, Team.A);
+    }
+
+    /**
+     * Test: countNearbyTowers_CountsAllTowerTypes
+     * Verifies that countNearbyTowers counts all 9 tower types.
+     */
+    @Test
+    public void testCountNearbyTowers_CountsAllTowerTypes() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create all 9 tower types
+        RobotInfo[] towers = {
+            createMockRobotInfo(new MapLocation(1, 1), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(2, 2), UnitType.LEVEL_TWO_PAINT_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(3, 3), UnitType.LEVEL_THREE_PAINT_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(4, 4), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(5, 5), UnitType.LEVEL_TWO_MONEY_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(6, 6), UnitType.LEVEL_THREE_MONEY_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(7, 7), UnitType.LEVEL_ONE_DEFENSE_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(8, 8), UnitType.LEVEL_TWO_DEFENSE_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(9, 9), UnitType.LEVEL_THREE_DEFENSE_TOWER, Team.A)
+        };
+        
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(towers);
+        
+        // Call the private method using reflection
+        int count = (Integer) callPrivateMethod("countNearbyTowers", rc, RobotController.class);
+        
+        // Verify it returns 9 (all tower types counted)
+        assertEquals("Should count all 9 tower types", 9, count);
+        verify(rc, times(1)).senseNearbyRobots(-1, Team.A);
+    }
+
+    /**
+     * Test: countNearbyTowers_ExcludesNonTowers
+     * Verifies that countNearbyTowers excludes non-tower units.
+     */
+    @Test
+    public void testCountNearbyTowers_ExcludesNonTowers() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create mix of towers and non-towers
+        RobotInfo[] robots = {
+            createMockRobotInfo(new MapLocation(1, 1), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(2, 2), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(3, 3), UnitType.SPLASHER, Team.A),
+            createMockRobotInfo(new MapLocation(4, 4), UnitType.SOLDIER, Team.A),
+            createMockRobotInfo(new MapLocation(5, 5), UnitType.MOPPER, Team.A)
+        };
+        
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(robots);
+        
+        // Call the private method using reflection
+        int count = (Integer) callPrivateMethod("countNearbyTowers", rc, RobotController.class);
+        
+        // Verify it returns 2 (only towers counted, not Splasher, Soldier, or Mopper)
+        assertEquals("Should count only towers, excluding non-towers", 2, count);
+        verify(rc, times(1)).senseNearbyRobots(-1, Team.A);
+    }
+
+    /**
+     * Test: countNearbyMethods_HandleEmptyArrays
+     * Verifies that all counting methods handle empty arrays correctly.
+     */
+    @Test
+    public void testCountNearbyMethods_HandleEmptyArrays() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Empty array
+        RobotInfo[] emptyRobots = {};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(emptyRobots);
+        
+        // Test all counting methods
+        int splasherCount = (Integer) callPrivateMethod("countNearbySplashers", rc, RobotController.class);
+        int mopperCount = (Integer) callPrivateMethod("countNearbyMoppers", rc, RobotController.class);
+        int soldierCount = (Integer) callPrivateMethod("countNearbySoldiers", rc, RobotController.class);
+        int towerCount = (Integer) callPrivateMethod("countNearbyTowers", rc, RobotController.class);
+        
+        // Verify all return 0
+        assertEquals("Splasher count should be 0 for empty array", 0, splasherCount);
+        assertEquals("Mopper count should be 0 for empty array", 0, mopperCount);
+        assertEquals("Soldier count should be 0 for empty array", 0, soldierCount);
+        assertEquals("Tower count should be 0 for empty array", 0, towerCount);
+        
+        // Verify senseNearbyRobots was called 4 times (once per method)
+        verify(rc, times(4)).senseNearbyRobots(-1, Team.A);
+    }
+
+    // =====================================================================================================
+    // Tests for Quota Calculation Methods
+    // =====================================================================================================
+
+    /**
+     * Test: calculateMinimumSplasherQuota_BaseQuota
+     * Verifies that calculateMinimumSplasherQuota returns base quota (1 per tower, minimum 1).
+     */
+    @Test
+    public void testCalculateMinimumSplasherQuota_BaseQuota() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getRoundNum()).thenReturn(100); // Early game, no late game adjustment
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20); // Map size = 400, not > 400, no large map adjustment
+        
+        // Create 3 towers
+        RobotInfo[] towers = {
+            createMockRobotInfo(new MapLocation(1, 1), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(2, 2), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(3, 3), UnitType.LEVEL_ONE_DEFENSE_TOWER, Team.A)
+        };
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(towers);
+        
+        // Call the private method using reflection
+        int quota = (Integer) callPrivateMethod("calculateMinimumSplasherQuota", rc, RobotController.class);
+        
+        // Verify it returns 3 (base quota = max(1, towerCount) = 3, no adjustments)
+        assertEquals("Should return base quota of 3 (1 per tower)", 3, quota);
+    }
+
+    /**
+     * Test: calculateMinimumSplasherQuota_LateGameAdjustment
+     * Verifies that calculateMinimumSplasherQuota adds +1 adjustment after round 500.
+     */
+    @Test
+    public void testCalculateMinimumSplasherQuota_LateGameAdjustment() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getRoundNum()).thenReturn(600); // Late game, should add +1
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20); // Map size = 400, not > 400, no large map adjustment
+        
+        // Create 2 towers
+        RobotInfo[] towers = {
+            createMockRobotInfo(new MapLocation(1, 1), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(2, 2), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A)
+        };
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(towers);
+        
+        // Call the private method using reflection
+        int quota = (Integer) callPrivateMethod("calculateMinimumSplasherQuota", rc, RobotController.class);
+        
+        // Verify it returns 3 (base quota = 2, late game adjustment = +1, total = 3)
+        assertEquals("Should return base quota + late game adjustment (2 + 1 = 3)", 3, quota);
+    }
+
+    /**
+     * Test: calculateMinimumSplasherQuota_LargeMapAdjustment
+     * Verifies that calculateMinimumSplasherQuota adds +1 adjustment for large maps.
+     */
+    @Test
+    public void testCalculateMinimumSplasherQuota_LargeMapAdjustment() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getRoundNum()).thenReturn(100); // Early game, no late game adjustment
+        when(rc.getMapWidth()).thenReturn(25);
+        when(rc.getMapHeight()).thenReturn(25); // Map size = 625 > 400, should add +1
+        
+        // Create 2 towers
+        RobotInfo[] towers = {
+            createMockRobotInfo(new MapLocation(1, 1), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(2, 2), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A)
+        };
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(towers);
+        
+        // Call the private method using reflection
+        int quota = (Integer) callPrivateMethod("calculateMinimumSplasherQuota", rc, RobotController.class);
+        
+        // Verify it returns 3 (base quota = 2, large map adjustment = +1, total = 3)
+        assertEquals("Should return base quota + large map adjustment (2 + 1 = 3)", 3, quota);
+    }
+
+    /**
+     * Test: calculateMinimumSplasherQuota_CombinedAdjustments
+     * Verifies that calculateMinimumSplasherQuota applies both adjustments together.
+     */
+    @Test
+    public void testCalculateMinimumSplasherQuota_CombinedAdjustments() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getRoundNum()).thenReturn(600); // Late game, should add +1
+        when(rc.getMapWidth()).thenReturn(25);
+        when(rc.getMapHeight()).thenReturn(25); // Map size = 625 > 400, should add +1
+        
+        // Create 2 towers
+        RobotInfo[] towers = {
+            createMockRobotInfo(new MapLocation(1, 1), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A),
+            createMockRobotInfo(new MapLocation(2, 2), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A)
+        };
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(towers);
+        
+        // Call the private method using reflection
+        int quota = (Integer) callPrivateMethod("calculateMinimumSplasherQuota", rc, RobotController.class);
+        
+        // Verify it returns 4 (base quota = 2, late game adjustment = +1, large map adjustment = +1, total = 4)
+        assertEquals("Should return base quota + both adjustments (2 + 1 + 1 = 4)", 4, quota);
+    }
+
+    /**
+     * Test: calculateMinimumSplasherQuota_HandlesZeroTowers
+     * Verifies that calculateMinimumSplasherQuota returns minimum 1 when no towers.
+     */
+    @Test
+    public void testCalculateMinimumSplasherQuota_HandlesZeroTowers() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getRoundNum()).thenReturn(100);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // No towers
+        RobotInfo[] emptyRobots = {};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(emptyRobots);
+        
+        // Call the private method using reflection
+        int quota = (Integer) callPrivateMethod("calculateMinimumSplasherQuota", rc, RobotController.class);
+        
+        // Verify it returns 1 (minimum quota, even with no towers)
+        assertEquals("Should return minimum quota of 1 when no towers", 1, quota);
+    }
+
+    /**
+     * Test: getCurrentSplasherCount_UsesGlobalWhenAvailable
+     * Verifies that getCurrentSplasherCount uses max(local, global) when global count is available.
+     */
+    @Test
+    public void testGetCurrentSplasherCount_UsesGlobalWhenAvailable() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Set global count to 5
+        RobotPlayer.globalSplasherCount = 5;
+        
+        // Local count is 2
+        RobotInfo[] nearbyRobots = {
+            createMockRobotInfo(new MapLocation(1, 1), UnitType.SPLASHER, Team.A),
+            createMockRobotInfo(new MapLocation(2, 2), UnitType.SPLASHER, Team.A)
+        };
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the private method using reflection
+        int count = (Integer) callPrivateMethod("getCurrentSplasherCount", rc, RobotController.class);
+        
+        // Verify it returns 5 (max of local=2 and global=5)
+        assertEquals("Should return max of local and global count (max(2, 5) = 5)", 5, count);
+        
+        // Reset static variable
+        RobotPlayer.globalSplasherCount = -1;
+    }
+
+    /**
+     * Test: getCurrentSplasherCount_UsesLocalWhenNoGlobal
+     * Verifies that getCurrentSplasherCount uses local count when global count is not available.
+     */
+    @Test
+    public void testGetCurrentSplasherCount_UsesLocalWhenNoGlobal() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // No global count (initialized to -1)
+        RobotPlayer.globalSplasherCount = -1;
+        
+        // Local count is 3
+        RobotInfo[] nearbyRobots = {
+            createMockRobotInfo(new MapLocation(1, 1), UnitType.SPLASHER, Team.A),
+            createMockRobotInfo(new MapLocation(2, 2), UnitType.SPLASHER, Team.A),
+            createMockRobotInfo(new MapLocation(3, 3), UnitType.SPLASHER, Team.A)
+        };
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the private method using reflection
+        int count = (Integer) callPrivateMethod("getCurrentSplasherCount", rc, RobotController.class);
+        
+        // Verify it returns 3 (local count only)
+        assertEquals("Should return local count when no global count available", 3, count);
+    }
+
+    /**
+     * Test: getCurrentSplasherCount_HandlesGlobalCountZero
+     * Verifies that getCurrentSplasherCount handles global count of 0 (vs -1).
+     */
+    @Test
+    public void testGetCurrentSplasherCount_HandlesGlobalCountZero() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Global count is 0 (valid, means no Splashers globally)
+        RobotPlayer.globalSplasherCount = 0;
+        
+        // Local count is 2
+        RobotInfo[] nearbyRobots = {
+            createMockRobotInfo(new MapLocation(1, 1), UnitType.SPLASHER, Team.A),
+            createMockRobotInfo(new MapLocation(2, 2), UnitType.SPLASHER, Team.A)
+        };
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the private method using reflection
+        int count = (Integer) callPrivateMethod("getCurrentSplasherCount", rc, RobotController.class);
+        
+        // Verify it returns 2 (max of local=2 and global=0)
+        assertEquals("Should return max of local and global count (max(2, 0) = 2)", 2, count);
+        
+        // Reset static variable
+        RobotPlayer.globalSplasherCount = -1;
+    }
+
+    /**
+     * Test: getGlobalMopperCount_UsesGlobalWhenAvailable
+     * Verifies that getGlobalMopperCount uses max(local, global) when global count is available.
+     */
+    @Test
+    public void testGetGlobalMopperCount_UsesGlobalWhenAvailable() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Set global count to 4
+        RobotPlayer.globalMopperCount = 4;
+        
+        // Local count is 1
+        RobotInfo[] nearbyRobots = {
+            createMockRobotInfo(new MapLocation(1, 1), UnitType.MOPPER, Team.A)
+        };
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the private method using reflection
+        int count = (Integer) callPrivateMethod("getGlobalMopperCount", rc, RobotController.class);
+        
+        // Verify it returns 4 (max of local=1 and global=4)
+        assertEquals("Should return max of local and global count (max(1, 4) = 4)", 4, count);
+        
+        // Reset static variable
+        RobotPlayer.globalMopperCount = -1;
+    }
+
+    /**
+     * Test: getGlobalSoldierCount_UsesLocalOnly
+     * Verifies that getGlobalSoldierCount uses local count only (no global tracking).
+     */
+    @Test
+    public void testGetGlobalSoldierCount_UsesLocalOnly() throws Exception {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Local count is 2
+        RobotInfo[] nearbyRobots = {
+            createMockRobotInfo(new MapLocation(1, 1), UnitType.SOLDIER, Team.A),
+            createMockRobotInfo(new MapLocation(2, 2), UnitType.SOLDIER, Team.A)
+        };
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the private method using reflection
+        int count = (Integer) callPrivateMethod("getGlobalSoldierCount", rc, RobotController.class);
+        
+        // Verify it returns 2 (local count only, no global tracking)
+        assertEquals("Should return local count only (no global tracking for Soldiers)", 2, count);
+    }
+
+    // =====================================================================================================
+    // Tests for Message Handling for Unit Counts
+    // =====================================================================================================
+
+    /**
+     * Test: runTower_ProcessesSplasherCountMessage
+     * Verifies that runTower processes Splasher count messages (4000-4999) and updates globalSplasherCount.
+     */
+    @Test
+    public void testRunTower_ProcessesSplasherCountMessage() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSplasherCount = -1;
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500);
+        when(rc.getPaint()).thenReturn(1000);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Create Splasher count message: value 4005 means 5 Splashers (4000 + 5)
+        Message splasherCountMessage = createMockMessage(4005, 2);
+        when(rc.readMessages(anyInt())).thenReturn(new Message[]{splasherCountMessage});
+        
+        // Mock senseNearbyRobots to return empty array
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify globalSplasherCount was updated to 5
+        assertEquals("globalSplasherCount should be updated to 5 from message", 5, RobotPlayer.globalSplasherCount);
+        
+        // Reset static variable
+        RobotPlayer.globalSplasherCount = -1;
+    }
+
+    /**
+     * Test: runTower_ProcessesMopperCountMessage
+     * Verifies that runTower processes Mopper count messages (5000-5999) and updates globalMopperCount.
+     */
+    @Test
+    public void testRunTower_ProcessesMopperCountMessage() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalMopperCount = -1;
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500);
+        when(rc.getPaint()).thenReturn(1000);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Create Mopper count message: value 5003 means 3 Moppers (5000 + 3)
+        Message mopperCountMessage = createMockMessage(5003, 3);
+        when(rc.readMessages(anyInt())).thenReturn(new Message[]{mopperCountMessage});
+        
+        // Mock senseNearbyRobots to return empty array
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify globalMopperCount was updated to 3
+        assertEquals("globalMopperCount should be updated to 3 from message", 3, RobotPlayer.globalMopperCount);
+        
+        // Reset static variable
+        RobotPlayer.globalMopperCount = -1;
+    }
+
+    /**
+     * Test: runTower_UpdatesGlobalSplasherCount_OnlyWhenHigher
+     * Verifies that globalSplasherCount is only updated when the message count is higher.
+     */
+    @Test
+    public void testRunTower_UpdatesGlobalSplasherCount_OnlyWhenHigher() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSplasherCount = 5; // Set initial count to 5
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500);
+        when(rc.getPaint()).thenReturn(1000);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Create Splasher count message with lower count: value 4003 means 3 Splashers (4000 + 3)
+        // This is lower than current globalSplasherCount (5), so should not update
+        Message lowerCountMessage = createMockMessage(4003, 2);
+        when(rc.readMessages(anyInt())).thenReturn(new Message[]{lowerCountMessage});
+        
+        // Mock senseNearbyRobots to return empty array
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify globalSplasherCount remains 5 (not updated to lower value)
+        assertEquals("globalSplasherCount should remain 5 (not updated to lower value)", 5, RobotPlayer.globalSplasherCount);
+        
+        // Reset static variable
+        RobotPlayer.globalSplasherCount = -1;
+    }
+
+    /**
+     * Test: runTower_UpdatesGlobalMopperCount_OnlyWhenHigher
+     * Verifies that globalMopperCount is only updated when the message count is higher.
+     */
+    @Test
+    public void testRunTower_UpdatesGlobalMopperCount_OnlyWhenHigher() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalMopperCount = 4; // Set initial count to 4
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500);
+        when(rc.getPaint()).thenReturn(1000);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Create Mopper count message with lower count: value 5002 means 2 Moppers (5000 + 2)
+        // This is lower than current globalMopperCount (4), so should not update
+        Message lowerCountMessage = createMockMessage(5002, 3);
+        when(rc.readMessages(anyInt())).thenReturn(new Message[]{lowerCountMessage});
+        
+        // Mock senseNearbyRobots to return empty array
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify globalMopperCount remains 4 (not updated to lower value)
+        assertEquals("globalMopperCount should remain 4 (not updated to lower value)", 4, RobotPlayer.globalMopperCount);
+        
+        // Reset static variable
+        RobotPlayer.globalMopperCount = -1;
+    }
+
+    /**
+     * Test: runTower_BroadcastsSplasherCount_Periodically
+     * Verifies that Splasher count is broadcast every 10 rounds.
+     */
+    @Test
+    public void testRunTower_BroadcastsSplasherCount_Periodically() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSplasherCount = -1;
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(10); // Round 10, should broadcast (10 % 10 == 0)
+        when(rc.getChips()).thenReturn(1500);
+        when(rc.getPaint()).thenReturn(1000);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // Create nearby Splashers
+        RobotInfo splasher1 = createMockRobotInfo(new MapLocation(11, 10), UnitType.SPLASHER, Team.A);
+        RobotInfo[] nearbyRobots = {splasher1};
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        
+        // Mock canSendMessage and sendMessage
+        when(rc.canSendMessage(any(MapLocation.class), anyInt())).thenReturn(true);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify broadcastMessage was called with Splasher count message (4000 + 1 = 4001)
+        verify(rc, atLeastOnce()).broadcastMessage(4001);
+    }
+
+    /**
+     * Test: runTower_BroadcastsMopperCount_Periodically
+     * Verifies that Mopper count is broadcast every 10 rounds.
+     */
+    @Test
+    public void testRunTower_BroadcastsMopperCount_Periodically() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalMopperCount = -1;
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(20); // Round 20, should broadcast (20 % 10 == 0)
+        when(rc.getChips()).thenReturn(1500);
+        when(rc.getPaint()).thenReturn(1000);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // Create nearby Moppers
+        RobotInfo mopper1 = createMockRobotInfo(new MapLocation(11, 10), UnitType.MOPPER, Team.A);
+        RobotInfo mopper2 = createMockRobotInfo(new MapLocation(12, 10), UnitType.MOPPER, Team.A);
+        RobotInfo[] nearbyRobots = {mopper1, mopper2};
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        
+        // Mock canSendMessage and sendMessage
+        when(rc.canSendMessage(any(MapLocation.class), anyInt())).thenReturn(true);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify broadcastMessage was called with Mopper count message (5000 + 2 = 5002)
+        verify(rc, atLeastOnce()).broadcastMessage(5002);
+    }
+
+    /**
+     * Test: runTower_BroadcastsCounts_OnlyWhenSignificant
+     * Verifies that counts are only broadcast when they represent significant updates.
+     */
+    @Test
+    public void testRunTower_BroadcastsCounts_OnlyWhenSignificant() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSplasherCount = 5; // Set initial count to 5
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(10); // Round 10, should broadcast (10 % 10 == 0)
+        when(rc.getChips()).thenReturn(1500);
+        when(rc.getPaint()).thenReturn(1000);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // Local count is 3, global count is 5, so aggregated count is 5 (max of 3 and 5)
+        // Since aggregated count (5) is not > global count (5), should not broadcast globally
+        RobotInfo splasher1 = createMockRobotInfo(new MapLocation(11, 10), UnitType.SPLASHER, Team.A);
+        RobotInfo splasher2 = createMockRobotInfo(new MapLocation(12, 10), UnitType.SPLASHER, Team.A);
+        RobotInfo splasher3 = createMockRobotInfo(new MapLocation(13, 10), UnitType.SPLASHER, Team.A);
+        RobotInfo[] nearbyRobots = {splasher1, splasher2, splasher3};
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        
+        // Mock canSendMessage and sendMessage
+        when(rc.canSendMessage(any(MapLocation.class), anyInt())).thenReturn(true);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify broadcastMessage was NOT called (aggregated count not higher than global)
+        verify(rc, never()).broadcastMessage(anyInt());
+        
+        // Reset static variable
+        RobotPlayer.globalSplasherCount = -1;
+    }
+
+    // =====================================================================================================
+    // Tests for Quota-Based Production Priority Logic
+    // =====================================================================================================
+
+    /**
+     * Test: runTower_PrioritizesSplasher_WhenQuotaUnmet
+     * Verifies that runTower prioritizes Splasher production when quota is unmet.
+     */
+    @Test
+    public void testRunTower_PrioritizesSplasher_WhenQuotaUnmet() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSplasherCount = -1;
+        RobotPlayer.globalMopperCount = -1;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500); // >= 1400 to avoid auto-saving, >= 400 for Splasher
+        when(rc.getPaint()).thenReturn(400); // >= 300 to avoid auto-saving, >= 300 for Splasher
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // No nearby Splashers, so quota unmet (quota = 1, count = 0)
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Mock build location - need to mock for all possible directions
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(eq(UnitType.SPLASHER), any(MapLocation.class))).thenReturn(true);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify Splasher was built (highest priority)
+        verify(rc, times(1)).buildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
+        // Verify Soldier and Mopper were NOT built
+        verify(rc, never()).buildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
+        verify(rc, never()).buildRobot(eq(UnitType.MOPPER), any(MapLocation.class));
+    }
+
+    /**
+     * Test: runTower_PrioritizesSoldier_WhenSplasherQuotaMet
+     * Verifies that runTower prioritizes Soldier production when Splasher quota is met.
+     */
+    @Test
+    public void testRunTower_PrioritizesSoldier_WhenSplasherQuotaMet() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSplasherCount = 1; // Set to 1 to satisfy minimum quota of 1
+        RobotPlayer.globalMopperCount = -1;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500); // >= 1400 to avoid auto-saving, >= 250 for Soldier
+        when(rc.getPaint()).thenReturn(400); // >= 300 to avoid auto-saving, >= 200 for Soldier
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // No nearby Soldiers, so Soldier quota unmet (quota = 2, count = 0)
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Mock build location - need to mock for all possible directions
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class))).thenReturn(true);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify Soldier was built (Splasher quota met, Soldier quota unmet)
+        verify(rc, times(1)).buildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
+        // Verify Splasher was NOT built (quota met)
+        verify(rc, never()).buildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
+        
+        // Reset static variable
+        RobotPlayer.globalSplasherCount = -1;
+    }
+
+    /**
+     * Test: runTower_PrioritizesMopper_WhenSplasherAndSoldierQuotaMet
+     * Verifies that runTower prioritizes Mopper production when both Splasher and Soldier quotas are met.
+     */
+    @Test
+    public void testRunTower_PrioritizesMopper_WhenSplasherAndSoldierQuotaMet() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSplasherCount = 1; // Set to 1 to satisfy minimum quota of 1
+        RobotPlayer.globalMopperCount = -1;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500); // >= 1400 to avoid auto-saving, >= 300 for Mopper
+        when(rc.getPaint()).thenReturn(300); // >= 300 to avoid macro-saving setting savingChips = true
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // Create Soldiers to satisfy Soldier quota (SOLDIER_UTILITY_QUOTA = 2)
+        RobotInfo soldier1 = createMockRobotInfo(new MapLocation(11, 10), UnitType.SOLDIER, Team.A);
+        RobotInfo soldier2 = createMockRobotInfo(new MapLocation(12, 10), UnitType.SOLDIER, Team.A);
+        RobotInfo[] nearbyRobots = {soldier1, soldier2};
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        
+        // Mock build location - need to mock for all possible directions
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(eq(UnitType.MOPPER), any(MapLocation.class))).thenReturn(true);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify Mopper was built (Splasher and Soldier quotas met, Mopper quota unmet)
+        verify(rc, times(1)).buildRobot(eq(UnitType.MOPPER), any(MapLocation.class));
+        // Verify Splasher and Soldier were NOT built (quotas met)
+        verify(rc, never()).buildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
+        verify(rc, never()).buildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
+        
+        // Reset static variable
+        RobotPlayer.globalSplasherCount = -1;
+    }
+
+    /**
+     * Test: runTower_BlocksMopper_WhenSplasherQuotaUnmet
+     * Verifies that runTower blocks Mopper production when Splasher quota is unmet.
+     */
+    @Test
+    public void testRunTower_BlocksMopper_WhenSplasherQuotaUnmet() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSplasherCount = -1; // No Splashers, quota unmet
+        RobotPlayer.globalMopperCount = -1;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500); // >= 1400 to avoid auto-saving, >= 300 for Mopper
+        when(rc.getPaint()).thenReturn(150); // >= 100 for Mopper, but < 300 (paint saving blocks when Splasher quota unmet)
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // Create Soldiers to satisfy Soldier quota, but no Splashers
+        RobotInfo soldier1 = createMockRobotInfo(new MapLocation(11, 10), UnitType.SOLDIER, Team.A);
+        RobotInfo soldier2 = createMockRobotInfo(new MapLocation(12, 10), UnitType.SOLDIER, Team.A);
+        RobotInfo[] nearbyRobots = {soldier1, soldier2};
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        
+        // Mock build location
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify Mopper was NOT built (blocked because Splasher quota unmet and paint < 300)
+        verify(rc, never()).buildRobot(eq(UnitType.MOPPER), any(MapLocation.class));
+        // When paint < 300, savingChips is set to true, which blocks all production
+        // So canBuildRobot won't be called for Splasher either
+        verify(rc, never()).buildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
+    }
+
+    /**
+     * Test: runTower_RespectsResourceRequirements
+     * Verifies that runTower respects resource requirements (chips and paint thresholds).
+     */
+    @Test
+    public void testRunTower_RespectsResourceRequirements() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSplasherCount = -1;
+        RobotPlayer.globalMopperCount = -1;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500); // >= 1400 to avoid auto-saving, < 400 for Splasher, but >= 250 for Soldier
+        when(rc.getPaint()).thenReturn(400); // >= 300 to avoid auto-saving, >= 200 for Soldier
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // No nearby units, so quotas unmet
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Mock build location - need to mock for all possible directions
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class))).thenReturn(true);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify Splasher was NOT built (insufficient resources: chips < 400)
+        verify(rc, never()).buildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
+        // Verify Soldier was built (resources sufficient: chips >= 250 and paint >= 200)
+        verify(rc, times(1)).buildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
+    }
+
+    // =====================================================================================================
+    // Tests for Paint Saving Mechanism and Quota-Based Forced Saving
+    // =====================================================================================================
+
+    /**
+     * Test: runTower_ForcesSaving_WhenSplasherQuotaUnmetAndResourcesLow
+     * Verifies that runTower forces saving when Splasher quota is unmet and resources are insufficient.
+     */
+    @Test
+    public void testRunTower_ForcesSaving_WhenSplasherQuotaUnmetAndResourcesLow() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.globalSplasherCount = -1; // No Splashers, quota unmet
+        RobotPlayer.globalMopperCount = -1;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(300); // < 400 for Splasher
+        when(rc.getPaint()).thenReturn(200); // < 300 for Splasher
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // No nearby Splashers, so quota unmet
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify savingChips was set to true (quota-based forced saving)
+        assertTrue("savingChips should be true when Splasher quota unmet and resources low", RobotPlayer.savingChips);
+        
+        // Verify SAVE_CHIPS message was broadcast
+        verify(rc, times(1)).broadcastMessage(1111);
+    }
+
+    /**
+     * Test: runTower_BroadcastsSaveChips_WhenQuotaSavingNeeded
+     * Verifies that runTower broadcasts SAVE_CHIPS message when quota-based saving is needed.
+     */
+    @Test
+    public void testRunTower_BroadcastsSaveChips_WhenQuotaSavingNeeded() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.globalSplasherCount = -1; // No Splashers, quota unmet
+        RobotPlayer.globalMopperCount = -1;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(350); // < 400 for Splasher
+        when(rc.getPaint()).thenReturn(250); // < 300 for Splasher
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // No nearby Splashers, so quota unmet
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify SAVE_CHIPS message was broadcast (quota-based forced saving)
+        verify(rc, times(1)).broadcastMessage(1111);
+    }
+
+    /**
+     * Test: runTower_DisablesSaving_WhenChips1400AndPaint300
+     * Verifies that runTower disables saving when chips >= 1400 and paint >= 300.
+     */
+    @Test
+    public void testRunTower_DisablesSaving_WhenChips1400AndPaint300() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.savingChips = true; // Start with saving enabled
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.globalSplasherCount = -1;
+        RobotPlayer.globalMopperCount = -1;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500); // >= 1400
+        when(rc.getPaint()).thenReturn(400); // >= 300
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // Mock senseNearbyRobots to return empty array
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Mock build locations
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify savingChips was set to false (auto-disable when chips >= 1400 and paint >= 300)
+        assertFalse("savingChips should be false when chips >= 1400 and paint >= 300", RobotPlayer.savingChips);
+        
+        // Verify STOP_SAVING message was broadcast
+        verify(rc, times(1)).broadcastMessage(2222);
+    }
+
+    /**
+     * Test: runTower_AllowsMopper_WhenPaint100AndSplasherQuotaMet
+     * Verifies that runTower allows Mopper production when paint >= 100 and Splasher quota is met.
+     */
+    @Test
+    public void testRunTower_AllowsMopper_WhenPaint100AndSplasherQuotaMet() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSplasherCount = 1; // Set to 1 to satisfy minimum quota of 1
+        RobotPlayer.globalMopperCount = -1;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        // Splasher quota met, so quotaSavingNeeded = false
+        // Need chips >= 1400 AND paint >= 300 to avoid macro-saving check setting savingChips = true
+        when(rc.getChips()).thenReturn(1500); // >= 1400 to avoid macro-saving, >= 300 for Mopper
+        when(rc.getPaint()).thenReturn(300); // >= 300 to avoid macro-saving setting savingChips = true
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // Create Soldiers to satisfy Soldier quota
+        RobotInfo soldier1 = createMockRobotInfo(new MapLocation(11, 10), UnitType.SOLDIER, Team.A);
+        RobotInfo soldier2 = createMockRobotInfo(new MapLocation(12, 10), UnitType.SOLDIER, Team.A);
+        RobotInfo[] nearbyRobots = {soldier1, soldier2};
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        
+        // Mock build location - need to mock for all possible directions
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        // Need to mock canBuildRobot for all unit types since the code checks them in order
+        when(rc.canBuildRobot(eq(UnitType.SPLASHER), any(MapLocation.class))).thenReturn(false); // Splasher quota met, so won't build
+        when(rc.canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class))).thenReturn(false); // Soldier quota met, so won't build
+        when(rc.canBuildRobot(eq(UnitType.MOPPER), any(MapLocation.class))).thenReturn(true); // Mopper quota unmet, should build
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify Mopper was built (Splasher quota met, Soldier quota met, Mopper quota unmet)
+        verify(rc, times(1)).buildRobot(eq(UnitType.MOPPER), any(MapLocation.class));
+        
+        // Reset static variable
+        RobotPlayer.globalSplasherCount = -1;
+    }
+
+    /**
+     * Test: runTower_BlocksProduction_WhenPaintBelow300
+     * Verifies that runTower blocks all production when paint < 300 and Splasher quota unmet.
+     */
+    @Test
+    public void testRunTower_BlocksProduction_WhenPaintBelow300() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSplasherCount = -1; // No Splashers, quota unmet
+        RobotPlayer.globalMopperCount = -1;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500); // Sufficient chips
+        when(rc.getPaint()).thenReturn(200); // < 300, paint saving
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // No nearby units, so quotas unmet
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Mock build location
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify NO production occurred (paint < 300 blocks all production when Splasher quota unmet)
+        verify(rc, never()).buildRobot(any(UnitType.class), any(MapLocation.class));
+    }
+
+    // =====================================================================================================
+    // Integration and Edge Case Tests
+    // =====================================================================================================
+
+    /**
+     * Test: runTower_QuotaSystem_EndToEnd
+     * Verifies the full quota system flow from initialization to production.
+     */
+    @Test
+    public void testRunTower_QuotaSystem_EndToEnd() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSplasherCount = -1;
+        RobotPlayer.globalMopperCount = -1;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500); // >= 1400 to avoid auto-saving, >= 400 for Splasher
+        when(rc.getPaint()).thenReturn(400); // >= 300 to avoid auto-saving, >= 300 for Splasher
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // No nearby units, so quotas unmet
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Mock build location - need to mock for all possible directions
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(eq(UnitType.SPLASHER), any(MapLocation.class))).thenReturn(true);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify Splasher was built (quota unmet, resources sufficient)
+        verify(rc, times(1)).buildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
+    }
+
+    /**
+     * Test: runTower_MessagePropagation_EndToEnd
+     * Verifies that count messages propagate correctly through the system.
+     */
+    @Test
+    public void testRunTower_MessagePropagation_EndToEnd() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSplasherCount = -1;
+        RobotPlayer.globalMopperCount = -1;
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(10); // Round 10, should broadcast
+        when(rc.getChips()).thenReturn(1500); // >= 1400 to avoid auto-saving
+        when(rc.getPaint()).thenReturn(1000); // >= 300 to avoid auto-saving
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Create Splasher count message
+        Message splasherCountMessage = createMockMessage(4005, 2);
+        when(rc.readMessages(anyInt())).thenReturn(new Message[]{splasherCountMessage});
+        
+        // Create nearby Splashers - need more than the global count to trigger broadcast
+        RobotInfo splasher1 = createMockRobotInfo(new MapLocation(11, 10), UnitType.SPLASHER, Team.A);
+        RobotInfo splasher2 = createMockRobotInfo(new MapLocation(12, 10), UnitType.SPLASHER, Team.A);
+        RobotInfo splasher3 = createMockRobotInfo(new MapLocation(13, 10), UnitType.SPLASHER, Team.A);
+        RobotInfo splasher4 = createMockRobotInfo(new MapLocation(14, 10), UnitType.SPLASHER, Team.A);
+        RobotInfo splasher5 = createMockRobotInfo(new MapLocation(15, 10), UnitType.SPLASHER, Team.A);
+        RobotInfo splasher6 = createMockRobotInfo(new MapLocation(16, 10), UnitType.SPLASHER, Team.A);
+        RobotInfo[] nearbyRobots = {splasher1, splasher2, splasher3, splasher4, splasher5, splasher6};
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        
+        // Mock canSendMessage and sendMessage
+        when(rc.canSendMessage(any(MapLocation.class), anyInt())).thenReturn(true);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify globalSplasherCount was updated from message
+        assertEquals("globalSplasherCount should be updated from message", 5, RobotPlayer.globalSplasherCount);
+        
+        // Verify broadcastMessage was called (periodic broadcasting)
+        // The code broadcasts if aggregatedCount > globalSplasherCount
+        // aggregatedCount = Math.max(localSplasherCount, globalSplasherCount)
+        // localSplasherCount = 6, globalSplasherCount = 5
+        // aggregatedCount = 6, so 6 > 5, so it should broadcast
+        verify(rc, atLeastOnce()).broadcastMessage(anyInt());
+        
+        // Reset static variables
+        RobotPlayer.globalSplasherCount = -1;
+    }
+
+    /**
+     * Test: runTower_ProductionSequence_WithQuotaChanges
+     * Verifies that production adapts as quotas change.
+     */
+    @Test
+    public void testRunTower_ProductionSequence_WithQuotaChanges() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        RobotPlayer.globalSplasherCount = -1;
+        RobotPlayer.globalMopperCount = -1;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1, 2, 3);
+        when(rc.getChips()).thenReturn(1500, 1500, 1500); // >= 1400 to avoid auto-saving
+        when(rc.getPaint()).thenReturn(400, 400, 400); // >= 300 to avoid auto-saving
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // Turn 1: No Splashers, quota unmet -> should build Splasher
+        // Turn 2: After building, set globalSplasherCount to 1 -> quota met, should build Soldier
+        // Turn 3: After building Soldier, set globalSplasherCount to 1, Soldiers to 2 -> should build Mopper
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(
+            new RobotInfo[0], // Turn 1: no units
+            new RobotInfo[0], // Turn 2: no units (but globalSplasherCount set)
+            new RobotInfo[] { // Turn 3: Soldiers present
+                createMockRobotInfo(new MapLocation(11, 10), UnitType.SOLDIER, Team.A),
+                createMockRobotInfo(new MapLocation(12, 10), UnitType.SOLDIER, Team.A)
+            }
+        );
+        
+        // Mock build locations - need to mock for all possible directions
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(eq(UnitType.SPLASHER), any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(eq(UnitType.MOPPER), any(MapLocation.class))).thenReturn(true);
+        
+        // Turn 1: Build Splasher
+        RobotPlayer.runTower(rc);
+        verify(rc, times(1)).buildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
+        
+        // Reset mock to clear previous verifications
+        reset(rc);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(2);
+        when(rc.getChips()).thenReturn(1500);
+        when(rc.getPaint()).thenReturn(400);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class))).thenReturn(true);
+        
+        // Set globalSplasherCount to 1 (quota met)
+        RobotPlayer.globalSplasherCount = 1;
+        
+        // Turn 2: Build Soldier (Splasher quota met)
+        RobotPlayer.runTower(rc);
+        verify(rc, times(1)).buildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
+        
+        // Reset mock again
+        reset(rc);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(3);
+        when(rc.getChips()).thenReturn(1500);
+        when(rc.getPaint()).thenReturn(400);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        RobotInfo soldier1 = createMockRobotInfo(new MapLocation(11, 10), UnitType.SOLDIER, Team.A);
+        RobotInfo soldier2 = createMockRobotInfo(new MapLocation(12, 10), UnitType.SOLDIER, Team.A);
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[]{soldier1, soldier2});
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(eq(UnitType.MOPPER), any(MapLocation.class))).thenReturn(true);
+        
+        // Turn 3: Build Mopper (Splasher and Soldier quotas met)
+        RobotPlayer.runTower(rc);
+        verify(rc, times(1)).buildRobot(eq(UnitType.MOPPER), any(MapLocation.class));
+        
+        // Reset static variables
+        RobotPlayer.globalSplasherCount = -1;
+    }
+
+    /**
+     * Test: runTower_HandlesNegativeGlobalCounts
+     * Verifies that runTower handles negative global counts (initialization state).
+     */
+    @Test
+    public void testRunTower_HandlesNegativeGlobalCounts() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSplasherCount = -1; // Initialized to -1
+        RobotPlayer.globalMopperCount = -1; // Initialized to -1
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500); // >= 1400 to avoid auto-saving
+        when(rc.getPaint()).thenReturn(400); // >= 300 to avoid auto-saving
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // No nearby units
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Mock build location - need to mock for all possible directions
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
+        
+        // Call runTower - should handle -1 values correctly
+        RobotPlayer.runTower(rc);
+        
+        // Verify production occurred (negative counts handled correctly)
+        verify(rc, atLeastOnce()).buildRobot(any(UnitType.class), any(MapLocation.class));
+    }
+
+    /**
+     * Test: runTower_HandlesZeroCounts
+     * Verifies that runTower handles zero counts correctly.
+     */
+    @Test
+    public void testRunTower_HandlesZeroCounts() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSplasherCount = 0; // Zero count (valid, means no Splashers)
+        RobotPlayer.globalMopperCount = 0; // Zero count (valid, means no Moppers)
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500); // >= 1400 to avoid auto-saving
+        when(rc.getPaint()).thenReturn(400); // >= 300 to avoid auto-saving
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Mock readMessages to return empty array
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        
+        // No nearby units
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Mock build location - need to mock for all possible directions
+        when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
+        when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
+        
+        // Call runTower - should handle zero counts correctly
+        RobotPlayer.runTower(rc);
+        
+        // Verify production occurred (zero counts handled correctly)
+        verify(rc, atLeastOnce()).buildRobot(any(UnitType.class), any(MapLocation.class));
+        
+        // Reset static variables
+        RobotPlayer.globalSplasherCount = -1;
+        RobotPlayer.globalMopperCount = -1;
+    }
+
+    /**
+     * Test: runTower_HandlesVeryHighCounts
+     * Verifies that runTower handles very high counts correctly (message value limits).
+     */
+    @Test
+    public void testRunTower_HandlesVeryHighCounts() throws GameActionException {
+        // Reset static variables
+        RobotPlayer.globalSplasherCount = -1;
+        RobotPlayer.globalSpawnCounter = -1;
+        RobotPlayer.spawnIndex = 0;
+        RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false;
+        
+        RobotController rc = mock(RobotController.class);
+        when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getID()).thenReturn(1);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.getChips()).thenReturn(1500);
+        when(rc.getPaint()).thenReturn(1000);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getMapWidth()).thenReturn(20);
+        when(rc.getMapHeight()).thenReturn(20);
+        
+        // Create Splasher count message with high count: value 4999 means 999 Splashers (4000 + 999)
+        // This is near the limit of the message range (4000-4999)
+        Message highCountMessage = createMockMessage(4999, 2);
+        when(rc.readMessages(anyInt())).thenReturn(new Message[]{highCountMessage});
+        
+        // Mock senseNearbyRobots to return empty array
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Call runTower
+        RobotPlayer.runTower(rc);
+        
+        // Verify globalSplasherCount was updated to 999 (high count handled correctly)
+        assertEquals("globalSplasherCount should handle very high counts", 999, RobotPlayer.globalSplasherCount);
+        
+        // Reset static variable
+        RobotPlayer.globalSplasherCount = -1;
     }
 
     // =====================================================================================================

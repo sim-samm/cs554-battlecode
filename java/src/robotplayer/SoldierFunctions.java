@@ -120,23 +120,19 @@ public class SoldierFunctions {
             for (MapLocation ruinLoc : nearbyRuins) {
                 // First check memory - if we know this location has a tower, skip immediately
                 if (knownTowerLocations.contains(ruinLoc)) {
-                    System.out.println("DEBUG: findClosestRuin - Ruin at " + ruinLoc + " is in memory as allied tower, skipping");
                     continue;
                 }
                 
                 // Check if ruin is occupied by an allied tower: filter out ruins with allied towers
                 // This ensures we don't target ruins that are already claimed
-                System.out.println("DEBUG: findClosestRuin checking ruin at " + ruinLoc);
                 if (!isOccupiedByAlliedTower(rc, ruinLoc)) {
                     // Ruin is not occupied by an allied tower - valid target for tower construction
                     int distanceSquared = myLoc.distanceSquaredTo(ruinLoc);
-                    System.out.println("DEBUG: Ruin at " + ruinLoc + " is valid, distance squared: " + distanceSquared);
                     if (distanceSquared < minDistanceSquared) {
                         minDistanceSquared = distanceSquared;
                         closestRuin = ruinLoc;
                     }
                 } else {
-                    System.out.println("DEBUG: Ruin at " + ruinLoc + " is occupied by allied tower, adding to memory and skipping");
                     // Add to memory so we don't check it again
                     knownTowerLocations.add(ruinLoc);
                 }
@@ -144,10 +140,7 @@ public class SoldierFunctions {
             
             // If we found ruins via senseNearbyRuins(), return the closest unoccupied one
             if (closestRuin != null) {
-                System.out.println("DEBUG: findClosestRuin returning " + closestRuin);
                 return closestRuin;
-            } else {
-                System.out.println("DEBUG: findClosestRuin found no unoccupied ruins via senseNearbyRuins()");
             }
         } catch (Exception e) {
             // senseNearbyRuins() may not exist or may have returned empty array
@@ -156,41 +149,31 @@ public class SoldierFunctions {
         
         // Fallback: Use senseNearbyMapInfos() and filter for unoccupied ruins
         MapInfo[] nearbyTiles = rc.senseNearbyMapInfos();
-        System.out.println("DEBUG: Using fallback method, checking " + nearbyTiles.length + " tiles");
         for (MapInfo tile : nearbyTiles) {
             if (tile.hasRuin()) {
                 MapLocation ruinLoc = tile.getMapLocation();
                 
                 // First check memory - if we know this location has a tower, skip immediately
                 if (knownTowerLocations.contains(ruinLoc)) {
-                    System.out.println("DEBUG: findClosestRuin (fallback) - Ruin at " + ruinLoc + " is in memory as allied tower, skipping");
                     continue;
                 }
                 
                 // Check if ruin is occupied by an allied tower: filter out ruins with allied towers
                 // This ensures we don't target ruins that are already claimed
-                System.out.println("DEBUG: findClosestRuin (fallback) checking ruin at " + ruinLoc);
                 if (!isOccupiedByAlliedTower(rc, ruinLoc)) {
                     // Ruin is not occupied by an allied tower - valid target for tower construction
                     int distanceSquared = myLoc.distanceSquaredTo(ruinLoc);
-                    System.out.println("DEBUG: Ruin at " + ruinLoc + " is valid (fallback), distance squared: " + distanceSquared);
                     if (distanceSquared < minDistanceSquared) {
                         minDistanceSquared = distanceSquared;
                         closestRuin = ruinLoc;
                     }
                 } else {
-                    System.out.println("DEBUG: Ruin at " + ruinLoc + " is occupied by allied tower (fallback), adding to memory and skipping");
                     // Add to memory so we don't check it again
                     knownTowerLocations.add(ruinLoc);
                 }
             }
         }
         
-        if (closestRuin != null) {
-            System.out.println("DEBUG: findClosestRuin (final) returning " + closestRuin);
-        } else {
-            System.out.println("DEBUG: findClosestRuin (final) returning null - no unoccupied ruins found");
-        }
         return closestRuin;
     }
 
@@ -218,14 +201,11 @@ public class SoldierFunctions {
         if (rc.isMovementReady()) {
             Direction randomDir = directions[(int)(Math.random() * directions.length)];
             if (rc.canMove(randomDir)) {
-                System.out.println("DEBUG: Exploring - moving in random direction: " + randomDir);
                 rc.move(randomDir);
             } else {
-                System.out.println("DEBUG: Cannot move in random direction, trying other directions");
                 // Try other directions if the random one is blocked
                 for (Direction dir : directions) {
                     if (rc.canMove(dir)) {
-                        System.out.println("DEBUG: Exploring - moving in alternative direction: " + dir);
                         rc.move(dir);
                         break;
                     }
@@ -257,7 +237,6 @@ public class SoldierFunctions {
             if (nearestEnemy != null && rc.isMovementReady()) {
                 Direction dirToEnemy = myLoc.directionTo(nearestEnemy.getLocation());
                 if (rc.canMove(dirToEnemy)) {
-                    System.out.println("DEBUG: Moving toward enemy at " + nearestEnemy.getLocation());
                     rc.move(dirToEnemy);
                 }
             }
@@ -274,8 +253,6 @@ public class SoldierFunctions {
     public static void updateKnownAlliedTowers(RobotController rc, Set<MapLocation> knownTowerLocations) throws GameActionException {
         // Scan all nearby allied robots
         RobotInfo[] nearbyAllies = rc.senseNearbyRobots(-1, rc.getTeam());
-        
-        System.out.println("DEBUG: updateKnownAlliedTowers scanning " + nearbyAllies.length + " nearby allies");
         
         // Filter for towers and add their locations to memory
         for (RobotInfo ally : nearbyAllies) {
@@ -294,11 +271,8 @@ public class SoldierFunctions {
             
             if (isTower) {
                 knownTowerLocations.add(ally.location);
-                System.out.println("DEBUG: updateKnownAlliedTowers - Added tower at " + ally.location + " (type: " + type + ")");
             }
         }
-        
-        System.out.println("DEBUG: updateKnownAlliedTowers - Total known towers: " + knownTowerLocations.size());
     }
 
     /** New Soldier Function 5: isOccupiedByAlliedTower
@@ -315,17 +289,13 @@ public class SoldierFunctions {
         // Check if there's a robot at the target location
         RobotInfo robotAtLocation = rc.senseRobotAtLocation(targetLoc);
         
-        System.out.println("DEBUG: isOccupiedByAlliedTower checking " + targetLoc + " - robotAtLocation: " + (robotAtLocation != null ? robotAtLocation.type + " team " + robotAtLocation.getTeam() : "null"));
-        
         // If no robot, location is not occupied by a tower
         if (robotAtLocation == null) {
-            System.out.println("DEBUG: Location is empty, returning false");
             return false;
         }
         
         // Check if the robot is an ally (should always be true if we're checking, but be safe)
         if (robotAtLocation.getTeam() != rc.getTeam()) {
-            System.out.println("DEBUG: Robot is enemy team, returning false");
             return false;
         }
         
@@ -341,7 +311,6 @@ public class SoldierFunctions {
                         type == UnitType.LEVEL_TWO_DEFENSE_TOWER ||
                         type == UnitType.LEVEL_THREE_DEFENSE_TOWER;
         
-        System.out.println("DEBUG: Robot is " + type + ", isTower: " + isTower);
         return isTower;
     }
 
@@ -599,6 +568,63 @@ public class SoldierFunctions {
         return foundMarkedTile;
     }
 
+    /** New Soldier Function 9: countTowerType
+     * Counts nearby towers of a specific type within sensor range.
+     * 
+     * @param rc The RobotController instance
+     * @param type The UnitType to count (e.g., LEVEL_ONE_PAINT_TOWER)
+     * @return Count of nearby towers of the specified type
+     */
+    public static int countTowerType(RobotController rc, UnitType type) throws GameActionException {
+        int count = 0;
+        RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
+        
+        // Handle null case (e.g., in tests where senseNearbyRobots is not mocked)
+        if (nearbyRobots == null) {
+            return 0;
+        }
+        
+        for (RobotInfo robot : nearbyRobots) {
+            if (robot.type == type) {
+                count++;
+            }
+        }
+        
+        return count;
+    }
+
+    /** New Soldier Function 10: getTowerBuildingPriority
+     * Determines the next tower type to build based on sequential strategy:
+     * Stage 1: Build Money then Paint (or vice versa)
+     * Stage 2: Build first Defense Tower
+     * Stage 3: Cycle Money/Paint maintaining balance
+     * 
+     * @param rc The RobotController instance
+     * @return UnitType representing the priority tower to build
+     */
+    public static UnitType getTowerBuildingPriority(RobotController rc) throws GameActionException {
+        int moneyTowers = countTowerType(rc, UnitType.LEVEL_ONE_MONEY_TOWER) +
+                         countTowerType(rc, UnitType.LEVEL_TWO_MONEY_TOWER) +
+                         countTowerType(rc, UnitType.LEVEL_THREE_MONEY_TOWER);
+        int paintTowers = countTowerType(rc, UnitType.LEVEL_ONE_PAINT_TOWER) +
+                         countTowerType(rc, UnitType.LEVEL_TWO_PAINT_TOWER) +
+                         countTowerType(rc, UnitType.LEVEL_THREE_PAINT_TOWER);
+        int defenseTowers = countTowerType(rc, UnitType.LEVEL_ONE_DEFENSE_TOWER) +
+                           countTowerType(rc, UnitType.LEVEL_TWO_DEFENSE_TOWER) +
+                           countTowerType(rc, UnitType.LEVEL_THREE_DEFENSE_TOWER);
+        
+        // Stage 1: Build Money then Paint (or vice versa)
+        if (moneyTowers == 0) return UnitType.LEVEL_ONE_MONEY_TOWER;
+        if (paintTowers == 0) return UnitType.LEVEL_ONE_PAINT_TOWER;
+        
+        // Stage 2: Build first Defense Tower
+        if (defenseTowers == 0) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
+        
+        // Stage 3: Cycle Money/Paint maintaining balance
+        if (paintTowers < moneyTowers) return UnitType.LEVEL_ONE_PAINT_TOWER;
+        return UnitType.LEVEL_ONE_MONEY_TOWER;
+    }
+
     /** New Soldier Function 8: monitorChipsAndCompleteTower
      * Monitors chip count after painting is complete and calls completeTowerPattern()
      * only when chips >= 1000 (construction requirement) and canCompleteTowerPattern() returns true.
@@ -630,27 +656,41 @@ public class SoldierFunctions {
         if (chips >= 1000) {
             // Check if we can complete the tower pattern
             boolean towerBuilt = false;
-            if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) { // try to build a paint tower
-                rc.completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
-                rc.setTimelineMarker("Tower built", 0, 255, 0);
-                System.out.println("Built a paint tower at " + targetLoc + "!");
+            
+            // Use sequential tower building strategy: Money → Paint → Defense → cycle
+            UnitType priorityTower = getTowerBuildingPriority(rc);
+            
+            if (rc.canCompleteTowerPattern(priorityTower, targetLoc)) {
+                rc.completeTowerPattern(priorityTower, targetLoc);
+                if (priorityTower == UnitType.LEVEL_ONE_PAINT_TOWER) {
+                    rc.setTimelineMarker("Tower built", 0, 255, 0);
+                    System.out.println("Built a paint tower at " + targetLoc + "!");
+                } else if (priorityTower == UnitType.LEVEL_ONE_MONEY_TOWER) {
+                    rc.setTimelineMarker("Tower built", 0, 255, 255);
+                    System.out.println("Built a money tower at " + targetLoc + "!");
+                } else if (priorityTower == UnitType.LEVEL_ONE_DEFENSE_TOWER) {
+                    rc.setTimelineMarker("Tower built", 255, 255, 0);
+                    System.out.println("Built a defense tower at " + targetLoc + "!");
+                }
                 towerBuilt = true;
-            // This branch should allow the soldier to build a money tower.
-            // However, this tower is not being built at this time due to teams running out of chips
-            // This issue is being looked at for the next sprint.
-            } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)) { // try to build a money tower
-                rc.completeTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
-                rc.setTimelineMarker("Tower built", 0, 255, 255);
-                System.out.println("Built a money tower at " + targetLoc + "!");
-                towerBuilt = true;
-            // This branch should allow the soldier to build a defense tower.
-            // However, this tower is not being built at this time due to teams running out of chips
-            // This issue is being looked at for the next sprint.
-            } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc)) { // try to build a defense tower
-                rc.completeTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc);
-                rc.setTimelineMarker("Tower built", 255, 255, 0);
-                System.out.println("Built a defense tower at " + targetLoc + "!");
-                towerBuilt = true;
+            } else {
+                // Fallback: try other tower types if priority not available
+                if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) {
+                    rc.completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+                    rc.setTimelineMarker("Tower built", 0, 255, 0);
+                    System.out.println("Built a paint tower at " + targetLoc + "! (fallback)");
+                    towerBuilt = true;
+                } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)) {
+                    rc.completeTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
+                    rc.setTimelineMarker("Tower built", 0, 255, 255);
+                    System.out.println("Built a money tower at " + targetLoc + "! (fallback)");
+                    towerBuilt = true;
+                } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc)) {
+                    rc.completeTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc);
+                    rc.setTimelineMarker("Tower built", 255, 255, 0);
+                    System.out.println("Built a defense tower at " + targetLoc + "! (fallback)");
+                    towerBuilt = true;
+                }
             }
             
             // Message Cleanup Logic: Check chip state after completion and send appropriate message
@@ -658,24 +698,29 @@ public class SoldierFunctions {
                 // Check chip state after tower completion
                 int chipsAfterCompletion = rc.getChips();
                 System.out.println("[TOWER_BUILT] Soldier #" + soldierID + " completed tower at " + targetLoc + " - chips after completion: " + chipsAfterCompletion);
+                System.out.println("[TOWER_BUILT_FLOW] Soldier #" + soldierID + " @ Round " + roundNum + " ✓ TOWER COMPLETED at " + targetLoc + " | chips after completion: " + chipsAfterCompletion);
                 
                 if (chipsAfterCompletion >= 1000) {
                     // Chips still >= 1000 after completion - send TOWER_BUILT (skip SAVE_CHIPS)
+                    System.out.println("[TOWER_BUILT_FLOW] Soldier #" + soldierID + " chips >= 1000 (" + chipsAfterCompletion + "), sending TOWER_BUILT signal");
                     broadcastTowerBuiltSignal(rc);
                 } else {
                     // Chips dropped below 1000 after completion - send SAVE_CHIPS (skip TOWER_BUILT)
                     System.out.println("[TOWER_BUILT] Soldier #" + soldierID + " chips dropped below 1000 after completion - sending SAVE_CHIPS instead");
+                    System.out.println("[TOWER_BUILT_FLOW] Soldier #" + soldierID + " chips < 1000 (" + chipsAfterCompletion + "), sending SAVE_CHIPS instead of TOWER_BUILT");
                     broadcastSaveChipsSignal(rc);
                 }
             } else {
                 // Can't complete tower yet (e.g., action not ready)
                 System.out.println("Painting complete, chips >= 1000, but cannot complete tower pattern yet");
+                System.out.println("[TOWER_BUILT_FLOW] Soldier #" + soldierID + " painting complete, chips >= 1000, but cannot complete tower pattern yet (action not ready?)");
             }
         
         } else {
             // Painting complete but chips < 1000 - continue monitoring
             // Send SAVE_CHIPS signal to ensure towers continue saving chips
             System.out.println("Painting complete, but chips (" + chips + ") < 1000. Continuing to monitor...");
+            System.out.println("[TOWER_BUILT_FLOW] Soldier #" + soldierID + " painting complete but chips < 1000 (" + chips + "), sending SAVE_CHIPS signal");
             broadcastSaveChipsSignal(rc);
         }
     }

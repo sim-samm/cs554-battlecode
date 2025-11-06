@@ -1244,6 +1244,10 @@ public class SoldierFunctionsTest {
         // Mock chips >= 1000
         when(rc.getChips()).thenReturn(1500);
         
+        // Mock getTeam and senseNearbyRobots for getTowerBuildingPriority (needed for priority tower logic)
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
         // Mock canCompleteTowerPattern returns false (e.g., action not ready)
         when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(false);
         when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)).thenReturn(false);
@@ -1257,9 +1261,11 @@ public class SoldierFunctionsTest {
         // When chips >= 1000 but canCompleteTowerPattern returns false, we don't call broadcastSaveChipsSignal()
         // So only getChips() is called once in monitorChipsAndCompleteTower
         verify(rc, times(1)).getChips();
-        // Code tries all three tower types in order
+        // Code tries priority tower first, then fallback towers
+        // Priority tower is MONEY_TOWER (first stage: build Money first when moneyTowers == 0)
+        // So MONEY_TOWER is checked twice: once as priority, once in fallback
+        verify(rc, times(2)).canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
         verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
-        verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
         verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc);
     }
 
@@ -1885,6 +1891,125 @@ public class SoldierFunctionsTest {
         verify(rc, atLeastOnce()).canMove(any(Direction.class));
         // Verify it eventually moved
         verify(rc, times(1)).move(any(Direction.class));
+    }
+
+    // =====================================================================================================
+    // Tests for Tower Building Priority
+    // =====================================================================================================
+
+    /**
+     * Test: getTowerBuildingPriority_ReturnsMoney_WhenNoMoneyTowers
+     * Verifies that getTowerBuildingPriority returns Money tower when no Money towers exist (Stage 1).
+     */
+    @Test
+    public void testGetTowerBuildingPriority_ReturnsMoney_WhenNoMoneyTowers() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // No towers nearby
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
+        // Call the method
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc);
+        
+        // Verify it returns Money tower (Stage 1: build Money first when moneyTowers == 0)
+        assertEquals("Should return Money tower when no Money towers exist", 
+                    UnitType.LEVEL_ONE_MONEY_TOWER, priority);
+    }
+
+    /**
+     * Test: getTowerBuildingPriority_ReturnsPaint_WhenNoPaintTowers
+     * Verifies that getTowerBuildingPriority returns Paint tower when no Paint towers exist (Stage 1).
+     */
+    @Test
+    public void testGetTowerBuildingPriority_ReturnsPaint_WhenNoPaintTowers() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create Money tower but no Paint towers
+        RobotInfo moneyTower = createMockRobotInfo(new MapLocation(11, 10), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo[] nearbyRobots = {moneyTower};
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        
+        // Call the method
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc);
+        
+        // Verify it returns Paint tower (Stage 1: build Paint when paintTowers == 0)
+        assertEquals("Should return Paint tower when no Paint towers exist", 
+                    UnitType.LEVEL_ONE_PAINT_TOWER, priority);
+    }
+
+    /**
+     * Test: getTowerBuildingPriority_ReturnsDefense_WhenNoDefenseTowers
+     * Verifies that getTowerBuildingPriority returns Defense tower when no Defense towers exist (Stage 2).
+     */
+    @Test
+    public void testGetTowerBuildingPriority_ReturnsDefense_WhenNoDefenseTowers() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create Money and Paint towers but no Defense towers
+        RobotInfo moneyTower = createMockRobotInfo(new MapLocation(11, 10), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo paintTower = createMockRobotInfo(new MapLocation(12, 10), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo[] nearbyRobots = {moneyTower, paintTower};
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        
+        // Call the method
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc);
+        
+        // Verify it returns Defense tower (Stage 2: build Defense when defenseTowers == 0)
+        assertEquals("Should return Defense tower when no Defense towers exist", 
+                    UnitType.LEVEL_ONE_DEFENSE_TOWER, priority);
+    }
+
+    /**
+     * Test: getTowerBuildingPriority_BalancesMoneyAndPaint
+     * Verifies that getTowerBuildingPriority balances Money and Paint towers (Stage 3).
+     */
+    @Test
+    public void testGetTowerBuildingPriority_BalancesMoneyAndPaint() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create Money, Paint, and Defense towers (all stages complete)
+        RobotInfo moneyTower = createMockRobotInfo(new MapLocation(11, 10), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo paintTower = createMockRobotInfo(new MapLocation(12, 10), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo defenseTower = createMockRobotInfo(new MapLocation(13, 10), UnitType.LEVEL_ONE_DEFENSE_TOWER, Team.A);
+        RobotInfo[] nearbyRobots = {moneyTower, paintTower, defenseTower};
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        
+        // Call the method
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc);
+        
+        // Verify it returns Money or Paint (Stage 3: balance logic)
+        // Since moneyTowers == paintTowers (both 1), should return Money (default when equal)
+        assertEquals("Should return Money tower when Money and Paint towers are balanced", 
+                    UnitType.LEVEL_ONE_MONEY_TOWER, priority);
+    }
+
+    /**
+     * Test: getTowerBuildingPriority_PrefersPaint_WhenPaintFewer
+     * Verifies that getTowerBuildingPriority prefers Paint when Paint towers are fewer (Stage 3).
+     */
+    @Test
+    public void testGetTowerBuildingPriority_PrefersPaint_WhenPaintFewer() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create more Money towers than Paint towers
+        RobotInfo moneyTower1 = createMockRobotInfo(new MapLocation(11, 10), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo moneyTower2 = createMockRobotInfo(new MapLocation(12, 10), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo paintTower = createMockRobotInfo(new MapLocation(13, 10), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo defenseTower = createMockRobotInfo(new MapLocation(14, 10), UnitType.LEVEL_ONE_DEFENSE_TOWER, Team.A);
+        RobotInfo[] nearbyRobots = {moneyTower1, moneyTower2, paintTower, defenseTower};
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        
+        // Call the method
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc);
+        
+        // Verify it returns Paint tower (Stage 3: paintTowers < moneyTowers, so prefer Paint)
+        assertEquals("Should return Paint tower when Paint towers are fewer than Money towers", 
+                    UnitType.LEVEL_ONE_PAINT_TOWER, priority);
     }
 }
 
