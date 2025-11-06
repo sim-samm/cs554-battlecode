@@ -7,30 +7,68 @@
 • [2025 Battlecode Specifications](https://releases.battlecode.org/specs/battlecode25/3.1.0/specs.pdf)
 • [Battlecode API Information](https://releases.battlecode.org/javadoc/battlecode25/3.1.0/battlecode/common/package-summary.html)
 
-### Sprint 1 Minimum Requirements:
-• Robots: Implement and use at least two different robot types (Soldier, Splasher, Mopper) 
+### Sprint 1 & Sprint 2 Complete 
+### Sprint 3 (Due Nov. 20) • Minimum Requirements
+- Robots: Implement and use all three robot types (Soldier, Splasher, Mopper).
+- Towers:
+    ∗ Build all three tower types (Money, Paint, Defense).
+    * Upgrade at least one built tower to Level 2 or Level 3. 
+- Add more unit tests and update the coverage report. Line cover- age should be > 45%.
+- Run cyclomatic complexity analysis across the codebase and begin refactoring.
 
 ### Project Structure:
 ```
 cs554-battlecode/
 │
-├── java/                          # Main Java project directory
-│   ├── src/                       # Bot source code
-│   │   ├── examplefuncsplayer/    # Example functional player
-│   │   ├── funcsplasher/          # Splash-based strategy bot
-│   │   └── mopperplayer/          # Mopper strategy implementation
+├── java/                              # Core Java project
 │   │
-│   ├── test/                      # Unit tests for bots
-│   │   ├── examplefuncsplayer/
+│   ├── src/                           # Source code for all bots
+│   │   ├── examplefuncsplayer/        # Example functional bot
+│   │   ├── funcsplasher/              # Splash damage strategy bot
+│   │   ├── mopperplayer/              # Mopper control strategy bot
+│   │   └── robotplayer/               # Shared logic (functions, utilities)
+│   │
+│   ├── test/                          # Unit tests for each bot
 │   │   ├── funcsplasher/
-│   │   └── mopperplayer/
+│   │   ├── mopperplayer/
+│   │   └── robotplayer/
 │   │
-│   ├── gradle/                    # Gradle wrapper configuration
-│   ├── build.gradle               # Build configuration
-│   └── gradlew                    # Gradle wrapper script
+│   ├── client/                        # Battlecode Client app bundles
+│   │   ├── Battlecode Client.app/
+│   │   │   └── Contents/
+│   │   │       ├── Info.plist
+│   │   │       ├── MacOS/             # Executable binaries
+│   │   │       └── Resources/         # App icons and assets
+│   │   └── BattlecodeClient.app/      # Alternate build variant
+│   │
+│   ├── matches/                       # Game replay files (.bc25)
+│   │   └── robotplayer-vs-robotplayer-on-DefaultSmall.bc25
+│   │
+│   ├── build/                         # Gradle build outputs
+│   │   ├── classes/                   # Compiled .class files
+│   │   ├── generated/                 # Auto-generated source stubs
+│   │   ├── libs/                      # Compiled JAR artifacts
+│   │   ├── reports/                   # Coverage + test reports
+│   │   │   ├── jacoco/                # Code coverage (HTML, XML)
+│   │   │   └── tests/                 # Unit test reports (HTML)
+│   │   ├── test-results/              # Raw test result files (XML, binary)
+│   │   ├── tests/                     # Compiled test classes
+│   │   └── tmp/                       # Temporary Gradle state
+│   │
+│   ├── gradle/                        # Gradle wrapper configs
+│   │   └── wrapper/
+│   │       └── gradle-wrapper.properties
+│   │
+│   ├── build.gradle                   # Project build configuration
+│   ├── gradle.properties              # Build environment settings
+│   ├── gradlew                        # Unix Gradle wrapper script
+│   ├── gradlew.bat                    # Windows Gradle wrapper script
+│   ├── engine_version.txt             # Battlecode engine version
+│   ├── client_version.txt             # Client version tracking
+│   └── README.md                      # Local project notes
 │
-├── LICENSE
-└── README.md
+├── LICENSE                            # License information
+└── README.md                          # Project overview (this file)
 ```
 
 ### **Key Directories:**
