@@ -12,7 +12,7 @@
 - Robots: Implement and use all three robot types (Soldier, Splasher, Mopper).
 - Towers:
     ∗ Build all three tower types (Money, Paint, Defense).
-    * Upgrade at least one built tower to Level 2 or Level 3. • Sprint Goals
+    * Upgrade at least one built tower to Level 2 or Level 3. 
 - Add more unit tests and update the coverage report. Line cover- age should be > 45%.
 - Run cyclomatic complexity analysis across the codebase and begin refactoring.
 
