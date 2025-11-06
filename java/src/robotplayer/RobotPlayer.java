@@ -902,8 +902,6 @@ public class RobotPlayer {
             }
         } else {
             // Production halted due to chip saving
-            int haltChips = rc.getChips();
-            int haltPaint = rc.getPaint();
         }
 
         // Set indicator string showing paint/chip status and quotas
@@ -927,28 +925,20 @@ public class RobotPlayer {
     //-----------------------start of the new version (calling new functions) of runSoldier call <-----------------
 
 public static void runSoldier(RobotController rc) throws GameActionException {
-    System.out.println("DEBUG: runSoldier called for robot at " + rc.getLocation());
-    
     // Update memory of known allied towers by scanning nearby robots
     // This should be done first each turn to keep memory current
-    System.out.println("DEBUG: runSoldier - Updating known allied tower locations");
     SoldierFunctions.updateKnownAlliedTowers(rc, knownAlliedTowerLocations);
     
     // Find the closest visible ruin using distance squared comparison
     // Pass memory set to avoid re-checking known towers
     MapLocation targetLoc = SoldierFunctions.findClosestRuin(rc, knownAlliedTowerLocations);
     
-    System.out.println("DEBUG: runSoldier found targetLoc: " + targetLoc);
-    
     // Validate target location: check if it's occupied by an allied tower
     // This prevents soldiers from getting stuck targeting ruins that have been claimed
     if (targetLoc != null) {
-        System.out.println("DEBUG: runSoldier validating targetLoc " + targetLoc + " for allied tower");
         if (SoldierFunctions.isOccupiedByAlliedTower(rc, targetLoc)) {
-            System.out.println("DEBUG: runSoldier - Target ruin at " + targetLoc + " is occupied by allied tower. Transitioning to exploration.");
             targetLoc = null; // Clear target to force transition to exploration/attack mode
         } else {
-            System.out.println("DEBUG: runSoldier - Target ruin at " + targetLoc + " is valid, proceeding with construction");
             // Send SAVE_CHIPS signal early when we start working on a pattern and chips < 1400
             // This ensures towers stop production early enough for chips to accumulate (buffer threshold)
             int currentChips = rc.getChips();
@@ -957,35 +947,26 @@ public static void runSoldier(RobotController rc) throws GameActionException {
                 SoldierFunctions.broadcastSaveChipsSignal(rc);
             }
         }
-    } else {
-        System.out.println("DEBUG: runSoldier - No targetLoc found, will attack enemies");
     }
     
     if (targetLoc != null) {
         // Use the closest ruin location as the target
         // NEW: Use smart movement to approach the ruin
-        System.out.println("DEBUG: runSoldier - Moving toward target " + targetLoc);
         SoldierFunctions.moveToObjective(rc, targetLoc, directions);
 
         // Check again if target is still valid BEFORE marking/working on pattern
         // This prevents soldiers from continuing to work on ruins that were just claimed
-        System.out.println("DEBUG: runSoldier - Re-validating targetLoc " + targetLoc + " before pattern work");
         if (SoldierFunctions.isOccupiedByAlliedTower(rc, targetLoc)) {
-            System.out.println("DEBUG: runSoldier - Target ruin at " + targetLoc + " became occupied by allied tower. Breaking out.");
             targetLoc = null; // Clear target to break out of construction logic
         } else {
-            System.out.println("DEBUG: runSoldier - Target still valid, marking pattern");
             // Mark the pattern we need to draw to build a tower here if we haven't already.
             MapLocation shouldBeMarked = targetLoc.subtract(rc.getLocation().directionTo(targetLoc));
             if (rc.senseMapInfo(shouldBeMarked).getMark() == PaintType.EMPTY && rc.canMarkTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) {
                 rc.markTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
-                System.out.println("DEBUG: runSoldier - Marked tower pattern at " + targetLoc);
             }
             
             // Check one more time before painting (pattern might have been marked earlier)
-            System.out.println("DEBUG: runSoldier - Final validation before painting");
             if (!SoldierFunctions.isOccupiedByAlliedTower(rc, targetLoc)) {
-                System.out.println("DEBUG: runSoldier - Target still valid, painting pattern");
                 // Send periodic SAVE_CHIPS signal while painting pattern is in progress and chips < 1400
                 // This ensures towers continue to save chips while we're working on the pattern (buffer threshold)
                 int currentChips = rc.getChips();
@@ -1006,7 +987,6 @@ public static void runSoldier(RobotController rc) throws GameActionException {
                 // moment the team has 1000 chips required for finalization.
                 SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
             } else {
-                System.out.println("DEBUG: runSoldier - Target ruin at " + targetLoc + " became occupied during pattern work. Stopping.");
                 targetLoc = null;
             }
         }
@@ -1014,14 +994,11 @@ public static void runSoldier(RobotController rc) throws GameActionException {
     
     // If targetLoc is null (either from start or cleared during checks), engage enemies
     if (targetLoc == null) {
-        System.out.println("DEBUG: runSoldier - No valid target, attacking enemies or exploring");
         // NEW: If no ruin, prioritize enemy engagement or exploration
         SoldierFunctions.attackNearestEnemy(rc, directions);
 
         // Optionally, move toward a strategic location (e.g., center of map or rally point)
         // moveToObjective(rc, new MapLocation(10, 10));
-    } else {
-        System.out.println("DEBUG: runSoldier - Completed construction work for turn");
     }
 
 }

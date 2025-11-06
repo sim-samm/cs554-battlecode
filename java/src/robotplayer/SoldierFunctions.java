@@ -120,23 +120,19 @@ public class SoldierFunctions {
             for (MapLocation ruinLoc : nearbyRuins) {
                 // First check memory - if we know this location has a tower, skip immediately
                 if (knownTowerLocations.contains(ruinLoc)) {
-                    System.out.println("DEBUG: findClosestRuin - Ruin at " + ruinLoc + " is in memory as allied tower, skipping");
                     continue;
                 }
                 
                 // Check if ruin is occupied by an allied tower: filter out ruins with allied towers
                 // This ensures we don't target ruins that are already claimed
-                System.out.println("DEBUG: findClosestRuin checking ruin at " + ruinLoc);
                 if (!isOccupiedByAlliedTower(rc, ruinLoc)) {
                     // Ruin is not occupied by an allied tower - valid target for tower construction
                     int distanceSquared = myLoc.distanceSquaredTo(ruinLoc);
-                    System.out.println("DEBUG: Ruin at " + ruinLoc + " is valid, distance squared: " + distanceSquared);
                     if (distanceSquared < minDistanceSquared) {
                         minDistanceSquared = distanceSquared;
                         closestRuin = ruinLoc;
                     }
                 } else {
-                    System.out.println("DEBUG: Ruin at " + ruinLoc + " is occupied by allied tower, adding to memory and skipping");
                     // Add to memory so we don't check it again
                     knownTowerLocations.add(ruinLoc);
                 }
@@ -144,10 +140,7 @@ public class SoldierFunctions {
             
             // If we found ruins via senseNearbyRuins(), return the closest unoccupied one
             if (closestRuin != null) {
-                System.out.println("DEBUG: findClosestRuin returning " + closestRuin);
                 return closestRuin;
-            } else {
-                System.out.println("DEBUG: findClosestRuin found no unoccupied ruins via senseNearbyRuins()");
             }
         } catch (Exception e) {
             // senseNearbyRuins() may not exist or may have returned empty array
@@ -156,41 +149,31 @@ public class SoldierFunctions {
         
         // Fallback: Use senseNearbyMapInfos() and filter for unoccupied ruins
         MapInfo[] nearbyTiles = rc.senseNearbyMapInfos();
-        System.out.println("DEBUG: Using fallback method, checking " + nearbyTiles.length + " tiles");
         for (MapInfo tile : nearbyTiles) {
             if (tile.hasRuin()) {
                 MapLocation ruinLoc = tile.getMapLocation();
                 
                 // First check memory - if we know this location has a tower, skip immediately
                 if (knownTowerLocations.contains(ruinLoc)) {
-                    System.out.println("DEBUG: findClosestRuin (fallback) - Ruin at " + ruinLoc + " is in memory as allied tower, skipping");
                     continue;
                 }
                 
                 // Check if ruin is occupied by an allied tower: filter out ruins with allied towers
                 // This ensures we don't target ruins that are already claimed
-                System.out.println("DEBUG: findClosestRuin (fallback) checking ruin at " + ruinLoc);
                 if (!isOccupiedByAlliedTower(rc, ruinLoc)) {
                     // Ruin is not occupied by an allied tower - valid target for tower construction
                     int distanceSquared = myLoc.distanceSquaredTo(ruinLoc);
-                    System.out.println("DEBUG: Ruin at " + ruinLoc + " is valid (fallback), distance squared: " + distanceSquared);
                     if (distanceSquared < minDistanceSquared) {
                         minDistanceSquared = distanceSquared;
                         closestRuin = ruinLoc;
                     }
                 } else {
-                    System.out.println("DEBUG: Ruin at " + ruinLoc + " is occupied by allied tower (fallback), adding to memory and skipping");
                     // Add to memory so we don't check it again
                     knownTowerLocations.add(ruinLoc);
                 }
             }
         }
         
-        if (closestRuin != null) {
-            System.out.println("DEBUG: findClosestRuin (final) returning " + closestRuin);
-        } else {
-            System.out.println("DEBUG: findClosestRuin (final) returning null - no unoccupied ruins found");
-        }
         return closestRuin;
     }
 
@@ -218,14 +201,11 @@ public class SoldierFunctions {
         if (rc.isMovementReady()) {
             Direction randomDir = directions[(int)(Math.random() * directions.length)];
             if (rc.canMove(randomDir)) {
-                System.out.println("DEBUG: Exploring - moving in random direction: " + randomDir);
                 rc.move(randomDir);
             } else {
-                System.out.println("DEBUG: Cannot move in random direction, trying other directions");
                 // Try other directions if the random one is blocked
                 for (Direction dir : directions) {
                     if (rc.canMove(dir)) {
-                        System.out.println("DEBUG: Exploring - moving in alternative direction: " + dir);
                         rc.move(dir);
                         break;
                     }
@@ -257,7 +237,6 @@ public class SoldierFunctions {
             if (nearestEnemy != null && rc.isMovementReady()) {
                 Direction dirToEnemy = myLoc.directionTo(nearestEnemy.getLocation());
                 if (rc.canMove(dirToEnemy)) {
-                    System.out.println("DEBUG: Moving toward enemy at " + nearestEnemy.getLocation());
                     rc.move(dirToEnemy);
                 }
             }
@@ -274,8 +253,6 @@ public class SoldierFunctions {
     public static void updateKnownAlliedTowers(RobotController rc, Set<MapLocation> knownTowerLocations) throws GameActionException {
         // Scan all nearby allied robots
         RobotInfo[] nearbyAllies = rc.senseNearbyRobots(-1, rc.getTeam());
-        
-        System.out.println("DEBUG: updateKnownAlliedTowers scanning " + nearbyAllies.length + " nearby allies");
         
         // Filter for towers and add their locations to memory
         for (RobotInfo ally : nearbyAllies) {
@@ -294,11 +271,8 @@ public class SoldierFunctions {
             
             if (isTower) {
                 knownTowerLocations.add(ally.location);
-                System.out.println("DEBUG: updateKnownAlliedTowers - Added tower at " + ally.location + " (type: " + type + ")");
             }
         }
-        
-        System.out.println("DEBUG: updateKnownAlliedTowers - Total known towers: " + knownTowerLocations.size());
     }
 
     /** New Soldier Function 5: isOccupiedByAlliedTower
@@ -315,17 +289,13 @@ public class SoldierFunctions {
         // Check if there's a robot at the target location
         RobotInfo robotAtLocation = rc.senseRobotAtLocation(targetLoc);
         
-        System.out.println("DEBUG: isOccupiedByAlliedTower checking " + targetLoc + " - robotAtLocation: " + (robotAtLocation != null ? robotAtLocation.type + " team " + robotAtLocation.getTeam() : "null"));
-        
         // If no robot, location is not occupied by a tower
         if (robotAtLocation == null) {
-            System.out.println("DEBUG: Location is empty, returning false");
             return false;
         }
         
         // Check if the robot is an ally (should always be true if we're checking, but be safe)
         if (robotAtLocation.getTeam() != rc.getTeam()) {
-            System.out.println("DEBUG: Robot is enemy team, returning false");
             return false;
         }
         
@@ -341,7 +311,6 @@ public class SoldierFunctions {
                         type == UnitType.LEVEL_TWO_DEFENSE_TOWER ||
                         type == UnitType.LEVEL_THREE_DEFENSE_TOWER;
         
-        System.out.println("DEBUG: Robot is " + type + ", isTower: " + isTower);
         return isTower;
     }
 
