@@ -236,17 +236,18 @@ public class RobotPlayerTest {
     }
 
     /**
-     * Test that round-robin logic still works when resources are insufficient for Splasher prioritization
-     * (chips < 400 or paint < 300)
+     * Test that quota-based production allows Mopper production when paint < 300 but >= 100
+     * and Mopper quota is unmet (paint saving mechanism exception)
      */
     @Test
-    public void testRunTowerRoundRobinWhenInsufficientResources() throws GameActionException {
+    public void testRunTowerQuotaBasedProductionWhenInsufficientPaint() throws GameActionException {
         // Reset static variables
         RobotPlayer.globalSpawnCounter = -1;
         RobotPlayer.spawnIndex = 0;
         RobotPlayer.turnCount = 0;
         RobotPlayer.savingChips = false;
         RobotPlayer.globalSplasherCount = -1; // Reset Splasher count
+        RobotPlayer.globalMopperCount = -1; // Reset Mopper count
 
         // Create mock RobotController
         RobotController rc = mock(RobotController.class);
@@ -262,13 +263,14 @@ public class RobotPlayerTest {
         // Mock round number
         when(rc.getRoundNum()).thenReturn(1, 1, 1);
         
-        // Mock chips >= 1400 to allow production (no auto-saving)
+        // Mock chips >= 1400 to allow production (chip saving requires >= 1400)
+        // But chips < 400 to prevent Splasher production
+        // Chips >= 300 allows Mopper production
         when(rc.getChips()).thenReturn(1500, 1500, 1500);
         
-        // Mock paint < 300 to disable Splasher prioritization
-        // Prioritization requires chips >= 400 AND paint >= 300
-        // With paint < 300, prioritization is disabled, so round-robin will work
-        when(rc.getPaint()).thenReturn(200); // Paint < 300, so no Splasher priority
+        // Mock paint < 300 but >= 100 to allow Mopper production when quota unmet
+        // Paint < 300 disables Splasher production, but >= 100 allows Mopper if quota unmet
+        when(rc.getPaint()).thenReturn(200); // Paint < 300, so no Splasher production
         
         // Mock a valid build location
         when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
@@ -277,7 +279,7 @@ public class RobotPlayerTest {
         // Mock readMessages to return empty array
         when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
         
-        // Mock senseNearbyRobots to return empty array
+        // Mock senseNearbyRobots to return empty array (no nearby towers, so quota starts at 0)
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
         // Mock other necessary methods
@@ -285,14 +287,13 @@ public class RobotPlayerTest {
         when(rc.getMapWidth()).thenReturn(20);
         when(rc.getMapHeight()).thenReturn(20);
         
-        // Expected sequence: round-robin should work normally since prioritization is disabled
-        // Location (0, 0): locationHash = 0
-        // Round 1: baseCounter = 1 * 3 = 3, spawnIndex = (3 + 0) % 3 = 0 → SPLASHER
-        // After increment: globalSpawnCounter = 4, spawnIndex = 4 % 3 = 1 → SOLDIER
-        // After increment: globalSpawnCounter = 5, spawnIndex = 5 % 3 = 2 → MOPPER
+        // Expected behavior with new quota-based production:
+        // Paint < 300 but >= 100, Mopper quota unmet (globalMopperCount = -1, treated as 0 < 3)
+        // Chips >= 300, so Mopper production is allowed
+        // Result: Mopper should be built (not Splasher, since paint < 300)
         UnitType[] expectedSequence = {
-            UnitType.SPLASHER,
-            UnitType.SOLDIER,
+            UnitType.MOPPER,
+            UnitType.MOPPER,
             UnitType.MOPPER
         };
         
@@ -311,7 +312,7 @@ public class RobotPlayerTest {
         
         // Verify each build matches expected sequence
         for (int i = 0; i < expectedSequence.length; i++) {
-            assertEquals("Build " + (i + 1) + " should be " + expectedSequence[i] + " (round-robin, insufficient resources for prioritization)",
+            assertEquals("Build " + (i + 1) + " should be " + expectedSequence[i] + " (quota-based, paint < 300 allows Mopper if quota unmet)",
                     expectedSequence[i], capturedTypes.get(i));
         }
     }

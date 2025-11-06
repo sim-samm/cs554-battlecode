@@ -1244,6 +1244,10 @@ public class SoldierFunctionsTest {
         // Mock chips >= 1000
         when(rc.getChips()).thenReturn(1500);
         
+        // Mock getTeam and senseNearbyRobots for getTowerBuildingPriority (needed for priority tower logic)
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        
         // Mock canCompleteTowerPattern returns false (e.g., action not ready)
         when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(false);
         when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)).thenReturn(false);
@@ -1257,9 +1261,11 @@ public class SoldierFunctionsTest {
         // When chips >= 1000 but canCompleteTowerPattern returns false, we don't call broadcastSaveChipsSignal()
         // So only getChips() is called once in monitorChipsAndCompleteTower
         verify(rc, times(1)).getChips();
-        // Code tries all three tower types in order
+        // Code tries priority tower first, then fallback towers
+        // Priority tower is MONEY_TOWER (first stage: build Money first when moneyTowers == 0)
+        // So MONEY_TOWER is checked twice: once as priority, once in fallback
+        verify(rc, times(2)).canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
         verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
-        verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
         verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc);
     }
 

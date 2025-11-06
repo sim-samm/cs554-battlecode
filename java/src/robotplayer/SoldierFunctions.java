@@ -599,6 +599,63 @@ public class SoldierFunctions {
         return foundMarkedTile;
     }
 
+    /** New Soldier Function 9: countTowerType
+     * Counts nearby towers of a specific type within sensor range.
+     * 
+     * @param rc The RobotController instance
+     * @param type The UnitType to count (e.g., LEVEL_ONE_PAINT_TOWER)
+     * @return Count of nearby towers of the specified type
+     */
+    public static int countTowerType(RobotController rc, UnitType type) throws GameActionException {
+        int count = 0;
+        RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
+        
+        // Handle null case (e.g., in tests where senseNearbyRobots is not mocked)
+        if (nearbyRobots == null) {
+            return 0;
+        }
+        
+        for (RobotInfo robot : nearbyRobots) {
+            if (robot.type == type) {
+                count++;
+            }
+        }
+        
+        return count;
+    }
+
+    /** New Soldier Function 10: getTowerBuildingPriority
+     * Determines the next tower type to build based on sequential strategy:
+     * Stage 1: Build Money then Paint (or vice versa)
+     * Stage 2: Build first Defense Tower
+     * Stage 3: Cycle Money/Paint maintaining balance
+     * 
+     * @param rc The RobotController instance
+     * @return UnitType representing the priority tower to build
+     */
+    public static UnitType getTowerBuildingPriority(RobotController rc) throws GameActionException {
+        int moneyTowers = countTowerType(rc, UnitType.LEVEL_ONE_MONEY_TOWER) +
+                         countTowerType(rc, UnitType.LEVEL_TWO_MONEY_TOWER) +
+                         countTowerType(rc, UnitType.LEVEL_THREE_MONEY_TOWER);
+        int paintTowers = countTowerType(rc, UnitType.LEVEL_ONE_PAINT_TOWER) +
+                         countTowerType(rc, UnitType.LEVEL_TWO_PAINT_TOWER) +
+                         countTowerType(rc, UnitType.LEVEL_THREE_PAINT_TOWER);
+        int defenseTowers = countTowerType(rc, UnitType.LEVEL_ONE_DEFENSE_TOWER) +
+                           countTowerType(rc, UnitType.LEVEL_TWO_DEFENSE_TOWER) +
+                           countTowerType(rc, UnitType.LEVEL_THREE_DEFENSE_TOWER);
+        
+        // Stage 1: Build Money then Paint (or vice versa)
+        if (moneyTowers == 0) return UnitType.LEVEL_ONE_MONEY_TOWER;
+        if (paintTowers == 0) return UnitType.LEVEL_ONE_PAINT_TOWER;
+        
+        // Stage 2: Build first Defense Tower
+        if (defenseTowers == 0) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
+        
+        // Stage 3: Cycle Money/Paint maintaining balance
+        if (paintTowers < moneyTowers) return UnitType.LEVEL_ONE_PAINT_TOWER;
+        return UnitType.LEVEL_ONE_MONEY_TOWER;
+    }
+
     /** New Soldier Function 8: monitorChipsAndCompleteTower
      * Monitors chip count after painting is complete and calls completeTowerPattern()
      * only when chips >= 1000 (construction requirement) and canCompleteTowerPattern() returns true.
@@ -630,27 +687,41 @@ public class SoldierFunctions {
         if (chips >= 1000) {
             // Check if we can complete the tower pattern
             boolean towerBuilt = false;
-            if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) { // try to build a paint tower
-                rc.completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
-                rc.setTimelineMarker("Tower built", 0, 255, 0);
-                System.out.println("Built a paint tower at " + targetLoc + "!");
+            
+            // Use sequential tower building strategy: Money → Paint → Defense → cycle
+            UnitType priorityTower = getTowerBuildingPriority(rc);
+            
+            if (rc.canCompleteTowerPattern(priorityTower, targetLoc)) {
+                rc.completeTowerPattern(priorityTower, targetLoc);
+                if (priorityTower == UnitType.LEVEL_ONE_PAINT_TOWER) {
+                    rc.setTimelineMarker("Tower built", 0, 255, 0);
+                    System.out.println("Built a paint tower at " + targetLoc + "!");
+                } else if (priorityTower == UnitType.LEVEL_ONE_MONEY_TOWER) {
+                    rc.setTimelineMarker("Tower built", 0, 255, 255);
+                    System.out.println("Built a money tower at " + targetLoc + "!");
+                } else if (priorityTower == UnitType.LEVEL_ONE_DEFENSE_TOWER) {
+                    rc.setTimelineMarker("Tower built", 255, 255, 0);
+                    System.out.println("Built a defense tower at " + targetLoc + "!");
+                }
                 towerBuilt = true;
-            // This branch should allow the soldier to build a money tower.
-            // However, this tower is not being built at this time due to teams running out of chips
-            // This issue is being looked at for the next sprint.
-            } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)) { // try to build a money tower
-                rc.completeTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
-                rc.setTimelineMarker("Tower built", 0, 255, 255);
-                System.out.println("Built a money tower at " + targetLoc + "!");
-                towerBuilt = true;
-            // This branch should allow the soldier to build a defense tower.
-            // However, this tower is not being built at this time due to teams running out of chips
-            // This issue is being looked at for the next sprint.
-            } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc)) { // try to build a defense tower
-                rc.completeTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc);
-                rc.setTimelineMarker("Tower built", 255, 255, 0);
-                System.out.println("Built a defense tower at " + targetLoc + "!");
-                towerBuilt = true;
+            } else {
+                // Fallback: try other tower types if priority not available
+                if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) {
+                    rc.completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+                    rc.setTimelineMarker("Tower built", 0, 255, 0);
+                    System.out.println("Built a paint tower at " + targetLoc + "! (fallback)");
+                    towerBuilt = true;
+                } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)) {
+                    rc.completeTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
+                    rc.setTimelineMarker("Tower built", 0, 255, 255);
+                    System.out.println("Built a money tower at " + targetLoc + "! (fallback)");
+                    towerBuilt = true;
+                } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc)) {
+                    rc.completeTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc);
+                    rc.setTimelineMarker("Tower built", 255, 255, 0);
+                    System.out.println("Built a defense tower at " + targetLoc + "! (fallback)");
+                    towerBuilt = true;
+                }
             }
             
             // Message Cleanup Logic: Check chip state after completion and send appropriate message
