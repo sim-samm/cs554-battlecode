@@ -37,6 +37,21 @@ public class RobotPlayer {
     static int globalSpawnCounter = -1;
 
     /**
+     * Tower saving state: tracks whether tower should halt production to save chips.
+     * Set to true when receiving SAVE_CHIPS message (value 1111).
+     * Set to false when chips >= 1400 (buffer safety mechanism - protects 1000 chips needed for construction).
+     * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
+     */
+    static boolean savingChips = false;
+
+    /**
+     * Last round when TOWER_BUILT message was relayed by this tower.
+     * Used for deduplication to prevent multiple relays in the same round (conserves message budget).
+     * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
+     */
+    static int lastTowerBuiltRound = -1;
+
+    /**
      * Soldier memory: Known locations of allied towers.
      * This set persists across turns for each soldier, allowing it to remember
      * which ruin locations are occupied by allied towers, even if they're out of sensor range.
@@ -213,6 +228,13 @@ public class RobotPlayer {
      * This code is wrapped inside the infinite loop in run(), so it is called once per turn.
      */
     public static void runTower(RobotController rc) throws GameActionException{
+        // Global chip visualization - log every 5 rounds to visualize resource drainage
+        int currentRound = rc.getRoundNum();
+        if (currentRound % 5 == 0) {
+            int globalChips = rc.getChips();
+            System.out.println("[GLOBAL_CHIPS] Round " + currentRound + ": Team has " + globalChips + " total chips");
+        }
+        
         // Try multiple directions to find a valid build location
         boolean built = false;
         
@@ -223,10 +245,113 @@ public class RobotPlayer {
         
         // Read messages to get global spawn counter from other towers
         Message[] messages = rc.readMessages(-1);
+        int towerID = rc.getID();
+        MapLocation towerLoc = rc.getLocation();
+        int roundNum = rc.getRoundNum();
+        
+        // Log message reading
+        if (messages.length > 0) {
+            System.out.println("[MESSAGE] Tower #" + towerID + " at " + towerLoc + " read " + messages.length + " message(s) at round " + roundNum);
+        } else {
+            // Log empty messages periodically to avoid spam
+            if (roundNum % 50 == 0) {
+                System.out.println("[MESSAGE] Tower #" + towerID + " readMessages() returned empty array (no messages received) at round " + roundNum);
+            }
+        }
+        
         int maxCounterFromMessages = -1;
         for (Message m : messages) {
             // Messages with values 0-999 are global spawn counter updates
             int msgValue = m.getBytes();
+            int senderID = m.getSenderID();
+            
+            // Log each message received
+            System.out.println("[MESSAGE] Tower #" + towerID + " received message from #" + senderID + " with value: " + msgValue + " at round " + roundNum);
+            
+            // Check for SAVE_CHIPS signal (value 1111)
+            if (msgValue == 1111) {
+                boolean previousSavingState = savingChips;
+                if (!savingChips) {
+                    savingChips = true;
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " received SAVE_CHIPS (value: 1111) from #" + senderID + " at round " + roundNum + " - setting savingChips=true");
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                    
+                    // Rebroadcast SAVE_CHIPS to all other towers using broadcastMessage for wide propagation
+                    try {
+                        rc.broadcastMessage(1111);
+                        int bytecodeAfterBroadcast = Clock.getBytecodeNum();
+                        int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                        System.out.println("[SAVE_CHIPS] Tower #" + towerID + " rebroadcasted SAVE_CHIPS (value: 1111) to all towers - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                    } catch (Exception e) {
+                        System.out.println("[SAVE_CHIPS] Tower #" + towerID + " failed to rebroadcast SAVE_CHIPS: " + e.getMessage());
+                    }
+                } else {
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " received SAVE_CHIPS (value: 1111) from #" + senderID + " at round " + roundNum + " (already saving)");
+                }
+            }
+            
+            // Check for STOP_SAVING signal (value 2222) - indicates towers should resume production
+            if (msgValue == 2222) {
+                if (savingChips) {
+                    boolean previousSavingState = savingChips;
+                    savingChips = false;
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " received STOP_SAVING (value: 2222) from #" + senderID + " at round " + roundNum + " - setting savingChips=false");
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                } else {
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " received STOP_SAVING (value: 2222) from #" + senderID + " at round " + roundNum + " (already not saving)");
+                }
+            }
+            
+            // Check for TOWER_BUILT signal (value 3333) - indicates tower construction was successful
+            // When received, towers rebroadcast it to all towers and unconditionally reset saving state
+            // This leverages tower-to-tower broadcast (80 unit radius, no paint connection required)
+            if (msgValue == 3333) {
+                int currentChipsForTowerBuilt = rc.getChips();
+                
+                // Deduplication: Only relay if this is a new message (not already relayed this round)
+                boolean shouldRelay = (lastTowerBuiltRound != roundNum);
+                
+                // Precedence Logic: TOWER_BUILT unconditionally resets savingChips = false when received
+                // This takes precedence over SAVE_CHIPS messages, even if both are received this turn
+                boolean previousSavingState = savingChips;
+                if (savingChips) {
+                    savingChips = false;
+                    System.out.println("[TOWER_BUILT] Tower #" + towerID + " received TOWER_BUILT (value: 3333) from #" + senderID + " at round " + roundNum + " - unconditionally setting savingChips=false (precedence over SAVE_CHIPS)");
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                } else {
+                    System.out.println("[TOWER_BUILT] Tower #" + towerID + " received TOWER_BUILT (value: 3333) from #" + senderID + " at round " + roundNum + " (already not saving)");
+                }
+                
+                // Tower Relay Logic: Immediately rebroadcast TOWER_BUILT to propagate to all towers
+                if (shouldRelay) {
+                    try {
+                        rc.broadcastMessage(3333);
+                        lastTowerBuiltRound = roundNum;
+                        int bytecodeAfterBroadcast = Clock.getBytecodeNum();
+                        int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                        System.out.println("[TOWER_BUILT] Tower #" + towerID + " relayed TOWER_BUILT (value: 3333) to all towers - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                    } catch (Exception e) {
+                        System.out.println("[TOWER_BUILT] Tower #" + towerID + " failed to relay TOWER_BUILT: " + e.getMessage());
+                    }
+                } else {
+                    System.out.println("[TOWER_BUILT] Tower #" + towerID + " skipping relay (already relayed TOWER_BUILT this round)");
+                }
+                
+                // When TOWER_BUILT is received AND chips >= 1000, broadcast STOP_SAVING to all towers
+                if (currentChipsForTowerBuilt >= 1000) {
+                    try {
+                        rc.broadcastMessage(2222);
+                        int bytecodeAfterBroadcast = Clock.getBytecodeNum();
+                        int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                        System.out.println("[TOWER_BUILT] Tower #" + towerID + " broadcasted STOP_SAVING (value: 2222) after TOWER_BUILT with chips " + currentChipsForTowerBuilt + " >= 1000 - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                    } catch (Exception e) {
+                        System.out.println("[TOWER_BUILT] Tower #" + towerID + " failed to broadcast STOP_SAVING after TOWER_BUILT: " + e.getMessage());
+                    }
+                } else {
+                    System.out.println("[TOWER_BUILT] Tower #" + towerID + " received TOWER_BUILT but chips " + currentChipsForTowerBuilt + " < 1000 - not broadcasting STOP_SAVING");
+                }
+            }
+            
             if (msgValue >= 0 && msgValue < 1000) {
                 if (msgValue > maxCounterFromMessages) {
                     maxCounterFromMessages = msgValue;
@@ -236,12 +361,57 @@ public class RobotPlayer {
         
         // Use location-based offset to ensure different towers spawn different types on same round
         // This creates a distributed round-robin pattern across towers
-        MapLocation towerLoc = rc.getLocation();
         // Use a better hash function to ensure different towers get different offsets
         // Multiply by larger primes to reduce collisions
         int locationHash = ((towerLoc.x * 73856093) ^ (towerLoc.y * 19349663)) % 3;
         if (locationHash < 0) locationHash = -locationHash; // Ensure positive
-        int roundNum = rc.getRoundNum();
+        
+        // Auto-disable saving if chips >= 1400 (buffer safety mechanism - protects 1000 chips needed for construction)
+        // Broadcast STOP_SAVING signal to all towers when resuming production
+        int currentChips = rc.getChips();
+        if (currentChips >= 1400) {
+            if (savingChips) {
+                boolean previousSavingState = savingChips;
+                savingChips = false;
+                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " has enough chips with buffer (" + currentChips + " >= 1400) - setting savingChips=false");
+                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                
+                // Broadcast STOP_SAVING signal to all other towers
+                try {
+                    rc.broadcastMessage(2222);
+                    int bytecodeAfterBroadcast = Clock.getBytecodeNum();
+                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " broadcasted STOP_SAVING (value: 2222) to all towers - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                } catch (Exception e) {
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " failed to broadcast STOP_SAVING: " + e.getMessage());
+                }
+            }
+        } else {
+            // Auto-save: If chips < 1400 and savingChips == false, enable saving
+            // This ensures towers save chips even when soldiers cannot send messages
+            // Buffer of 1400 protects the 1000 chips needed for tower construction
+            if (!savingChips) {
+                boolean previousSavingState = savingChips;
+                savingChips = true;
+                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " auto-saving chips (" + currentChips + " < 1400) - setting savingChips=true");
+                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                
+                // Broadcast SAVE_CHIPS to all other towers to propagate the state
+                try {
+                    rc.broadcastMessage(1111);
+                    int bytecodeAfterBroadcast = Clock.getBytecodeNum();
+                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " broadcasted SAVE_CHIPS (value: 1111) after auto-saving - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                } catch (Exception e) {
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " failed to broadcast SAVE_CHIPS after auto-saving: " + e.getMessage());
+                }
+            }
+            
+            // Log chip status periodically when saving or when chips are low
+            if (roundNum % 50 == 0) {
+                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " checking savingChips flag: value=" + savingChips + ", chips: " + currentChips + " < 1400");
+            }
+        }
         
         // Always use location-based offset to prevent all towers from syncing to same counter
         // This ensures different towers spawn different types on the same round
@@ -270,64 +440,78 @@ public class RobotPlayer {
         }
         
         // Round-robin spawning: try to build each robot type in sequence
-        // 0 = SPLASHER, 1 = SOLDIER, 2 = MOPPER
-        // Try up to 3 types (one full cycle) to find one we can afford/build
-        for (int typeAttempt = 0; typeAttempt < 3 && !built; typeAttempt++) {
-            UnitType typeToBuild = getUnitTypeForSpawnIndex(spawnIndex);
-            String typeName = getTypeNameForSpawnIndex(spawnIndex);
+        // Skip production if saving chips for construction
+        if (!savingChips) {
+            // Log production decision with full context
+            System.out.println("[PRODUCTION] Tower #" + towerID + " attempting production (savingChips=false, chips: " + currentChips + ")");
             
-            // Try all 8 directions to find a valid build spot for this type
-            boolean canBuildThisType = false;
-            for (int i = 0; i < directions.length && !built; i++) {
-                Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
-                MapLocation nextLoc = rc.getLocation().add(dir);
+            // 0 = SPLASHER, 1 = SOLDIER, 2 = MOPPER
+            // Try up to 3 types (one full cycle) to find one we can afford/build
+            for (int typeAttempt = 0; typeAttempt < 3 && !built; typeAttempt++) {
+                UnitType typeToBuild = getUnitTypeForSpawnIndex(spawnIndex);
+                String typeName = getTypeNameForSpawnIndex(spawnIndex);
                 
-                // Check if location is on the map and passable
-                if (!rc.onTheMap(nextLoc)) {
-                    continue;
-                }
-                
-                // Try to build the current robot type
-                if (rc.canBuildRobot(typeToBuild, nextLoc)) {
-                    rc.buildRobot(typeToBuild, nextLoc);
-                    System.out.println("BUILT A " + typeName + " at " + nextLoc + " (round-robin index: " + spawnIndex + ", global counter: " + globalSpawnCounter + ")");
-                    built = true;
-                    canBuildThisType = true;
+                // Try all 8 directions to find a valid build spot for this type
+                boolean canBuildThisType = false;
+                for (int i = 0; i < directions.length && !built; i++) {
+                    Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+                    MapLocation nextLoc = rc.getLocation().add(dir);
                     
-                    // Increment global counter for this tower (maintains location offset)
-                    // Each tower tracks its own counter, preventing synchronization
-                    globalSpawnCounter = (globalSpawnCounter + 1) % 1000;
-                    spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
-                    
-                    // Broadcast updated counter to all nearby towers
-                    RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
-                    for (RobotInfo tower : nearbyTowers) {
-                        if (tower.type == UnitType.LEVEL_ONE_PAINT_TOWER || 
-                            tower.type == UnitType.LEVEL_TWO_PAINT_TOWER ||
-                            tower.type == UnitType.LEVEL_THREE_PAINT_TOWER) {
-                            if (rc.canSendMessage(tower.location, globalSpawnCounter)) {
-                                rc.sendMessage(tower.location, globalSpawnCounter);
-                            }
-                        }
+                    // Check if location is on the map and passable
+                    if (!rc.onTheMap(nextLoc)) {
+                        continue;
                     }
                     
-                    break; // Exit the direction loop since we successfully built
+                    // Try to build the current robot type
+                    if (rc.canBuildRobot(typeToBuild, nextLoc)) {
+                        rc.buildRobot(typeToBuild, nextLoc);
+                        System.out.println("BUILT A " + typeName + " at " + nextLoc + " (round-robin index: " + spawnIndex + ", global counter: " + globalSpawnCounter + ")");
+                        built = true;
+                        canBuildThisType = true;
+                        
+                        // Increment global counter for this tower (maintains location offset)
+                        // Each tower tracks its own counter, preventing synchronization
+                        globalSpawnCounter = (globalSpawnCounter + 1) % 1000;
+                        spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
+                        
+                        // Broadcast updated counter to all nearby towers
+                        RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
+                        for (RobotInfo tower : nearbyTowers) {
+                            if (tower.type == UnitType.LEVEL_ONE_PAINT_TOWER || 
+                                tower.type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                                tower.type == UnitType.LEVEL_THREE_PAINT_TOWER) {
+                                if (rc.canSendMessage(tower.location, globalSpawnCounter)) {
+                                    rc.sendMessage(tower.location, globalSpawnCounter);
+                                }
+                            }
+                        }
+                        
+                        break; // Exit the direction loop since we successfully built
+                    }
+                }
+                
+                // If we couldn't build this type at any location, move to next type
+                if (!canBuildThisType) {
+                    spawnIndex = (spawnIndex + 1) % 3;
+                    // Only log failures occasionally to avoid memory issues
+                    if (turnCount % 10 == 0) {
+                        System.out.println("Cannot build " + typeName + " - Paint: " + rc.getPaint() + 
+                                         ", Action ready: " + rc.isActionReady() + ", trying next type");
+                    }
                 }
             }
             
-            // If we couldn't build this type at any location, move to next type
-            if (!canBuildThisType) {
-                spawnIndex = (spawnIndex + 1) % 3;
-                // Only log failures occasionally to avoid memory issues
-                if (turnCount % 10 == 0) {
-                    System.out.println("Cannot build " + typeName + " - Paint: " + rc.getPaint() + 
-                                     ", Action ready: " + rc.isActionReady() + ", trying next type");
-                }
+            if (!built && turnCount % 50 == 0) {
+                System.out.println("Failed to build any robot this turn (next type: " + spawnIndex + ")");
             }
-        }
-        
-        if (!built && turnCount % 50 == 0) {
-            System.out.println("Failed to build any robot this turn (next type: " + spawnIndex + ")");
+        } else {
+            // Production halted due to chip saving
+            int haltChips = rc.getChips();
+            if (turnCount % 20 == 0) {
+                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " production HALTED - saving chips for construction (chips: " + haltChips + " < 1400, savingChips=true)");
+            }
+            // Also log when we check saving state but chips are low
+            System.out.println("[PRODUCTION] Tower #" + towerID + " at " + towerLoc + " SKIPPED production (savingChips=true, chips: " + haltChips + " < 1400)");
         }
 
         // TODO: can we attack other bots?
@@ -358,6 +542,13 @@ public static void runSoldier(RobotController rc) throws GameActionException {
             targetLoc = null; // Clear target to force transition to exploration/attack mode
         } else {
             System.out.println("DEBUG: runSoldier - Target ruin at " + targetLoc + " is valid, proceeding with construction");
+            // Send SAVE_CHIPS signal early when we start working on a pattern and chips < 1400
+            // This ensures towers stop production early enough for chips to accumulate (buffer threshold)
+            int currentChips = rc.getChips();
+            if (currentChips < 1400) {
+                System.out.println("[SAVE_CHIPS] Soldier #" + rc.getID() + " found target ruin at " + targetLoc + " with chips " + currentChips + " < 1400 - sending SAVE_CHIPS signal");
+                SoldierFunctions.broadcastSaveChipsSignal(rc);
+            }
         }
     } else {
         System.out.println("DEBUG: runSoldier - No targetLoc found, will attack enemies");
@@ -388,6 +579,13 @@ public static void runSoldier(RobotController rc) throws GameActionException {
             System.out.println("DEBUG: runSoldier - Final validation before painting");
             if (!SoldierFunctions.isOccupiedByAlliedTower(rc, targetLoc)) {
                 System.out.println("DEBUG: runSoldier - Target still valid, painting pattern");
+                // Send periodic SAVE_CHIPS signal while painting pattern is in progress and chips < 1400
+                // This ensures towers continue to save chips while we're working on the pattern (buffer threshold)
+                int currentChips = rc.getChips();
+                if (currentChips < 1400) {
+                    System.out.println("[SAVE_CHIPS] Soldier #" + rc.getID() + " painting pattern at " + targetLoc + " with chips " + currentChips + " < 1400 - sending periodic SAVE_CHIPS signal");
+                    SoldierFunctions.broadcastSaveChipsSignal(rc);
+                }
                 // Fill in any spots in the pattern with the appropriate paint.
                 for (MapInfo patternTile : rc.senseNearbyMapInfos(targetLoc, 8)) {
                     if (patternTile.getMark() != patternTile.getPaint() && patternTile.getMark() != PaintType.EMPTY) {

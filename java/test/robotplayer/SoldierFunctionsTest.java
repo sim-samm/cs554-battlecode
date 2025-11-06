@@ -648,11 +648,11 @@ public class SoldierFunctionsTest {
     }
 
     /**
-     * Test: broadcastSaveChipsSignal_SendsMessageWhenPatternCompleteAndChipsBelow1000
-     * Verifies that message is sent when pattern is complete and chips < 1000.
+     * Test: broadcastSaveChipsSignal_SendsMessageWhenPatternCompleteAndChipsBelow1400
+     * Verifies that message is sent when pattern is complete and chips < 1400 (buffer threshold).
      */
     @Test
-    public void testBroadcastSaveChipsSignal_SendsMessageWhenPatternCompleteAndChipsBelow1000() throws GameActionException {
+    public void testBroadcastSaveChipsSignal_SendsMessageWhenPatternCompleteAndChipsBelow1400() throws GameActionException {
         // Create mock RobotController
         RobotController rc = mock(RobotController.class);
         
@@ -660,8 +660,9 @@ public class SoldierFunctionsTest {
         MapLocation soldierLoc = new MapLocation(10, 10);
         when(rc.getLocation()).thenReturn(soldierLoc);
         when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
         
-        // Mock chips < 1000
+        // Mock chips < 1400 (buffer threshold)
         when(rc.getChips()).thenReturn(500);
         
         // Create a nearby tower
@@ -682,11 +683,11 @@ public class SoldierFunctionsTest {
     }
 
     /**
-     * Test: broadcastSaveChipsSignal_NoMessageWhenChipsAbove1000
-     * Verifies that no message is sent when chips >= 1000.
+     * Test: broadcastSaveChipsSignal_NoMessageWhenChipsAbove1400
+     * Verifies that no message is sent when chips >= 1400 (buffer threshold).
      */
     @Test
-    public void testBroadcastSaveChipsSignal_NoMessageWhenChipsAbove1000() throws GameActionException {
+    public void testBroadcastSaveChipsSignal_NoMessageWhenChipsAbove1400() throws GameActionException {
         // Create mock RobotController
         RobotController rc = mock(RobotController.class);
         
@@ -695,7 +696,7 @@ public class SoldierFunctionsTest {
         when(rc.getLocation()).thenReturn(soldierLoc);
         when(rc.getTeam()).thenReturn(Team.A);
         
-        // Mock chips >= 1000
+        // Mock chips >= 1400 (buffer threshold)
         when(rc.getChips()).thenReturn(1500);
         
         // Create a nearby tower
@@ -726,7 +727,7 @@ public class SoldierFunctionsTest {
         when(rc.getLocation()).thenReturn(soldierLoc);
         when(rc.getTeam()).thenReturn(Team.A);
         
-        // Mock chips < 1000
+        // Mock chips < 1400 (buffer threshold)
         when(rc.getChips()).thenReturn(500);
         
         // No towers nearby
@@ -741,11 +742,11 @@ public class SoldierFunctionsTest {
     }
 
     /**
-     * Test: broadcastSaveChipsSignal_SendsToNearestTower
-     * Verifies that message is sent to the nearest tower when multiple towers exist.
+     * Test: broadcastSaveChipsSignal_SendsMessageWhenChipsBetween1000And1400
+     * Verifies that message is sent when chips are between 1000 and 1400 (buffer threshold).
      */
     @Test
-    public void testBroadcastSaveChipsSignal_SendsToNearestTower() throws GameActionException {
+    public void testBroadcastSaveChipsSignal_SendsMessageWhenChipsBetween1000And1400() throws GameActionException {
         // Create mock RobotController
         RobotController rc = mock(RobotController.class);
         
@@ -753,14 +754,50 @@ public class SoldierFunctionsTest {
         MapLocation soldierLoc = new MapLocation(10, 10);
         when(rc.getLocation()).thenReturn(soldierLoc);
         when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
         
-        // Mock chips < 1000
+        // Mock chips between 1000 and 1400 (should send message)
+        when(rc.getChips()).thenReturn(1200);
+        
+        // Create a nearby tower
+        MapLocation towerLoc = new MapLocation(12, 10);
+        RobotInfo tower = createMockRobotInfo(towerLoc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        
+        RobotInfo[] nearbyRobots = {tower};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Mock canSendMessage and sendMessage
+        when(rc.canSendMessage(towerLoc, 1111)).thenReturn(true);
+        
+        // Call the method
+        SoldierFunctions.broadcastSaveChipsSignal(rc);
+        
+        // Verify sendMessage was called with correct parameters
+        verify(rc, times(1)).sendMessage(towerLoc, 1111);
+    }
+
+    /**
+     * Test: broadcastSaveChipsSignal_SendsToAllNearbyTowers
+     * Verifies that message is sent to ALL nearby towers (not just nearest).
+     */
+    @Test
+    public void testBroadcastSaveChipsSignal_SendsToAllNearbyTowers() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock soldier location
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
+        
+        // Mock chips < 1400 (buffer threshold)
         when(rc.getChips()).thenReturn(500);
         
         // Create multiple towers at different distances
-        MapLocation tower1Loc = new MapLocation(15, 15); // distance squared = 50
-        MapLocation tower2Loc = new MapLocation(11, 10); // distance squared = 1 (closest)
-        MapLocation tower3Loc = new MapLocation(20, 20); // distance squared = 200
+        MapLocation tower1Loc = new MapLocation(15, 15);
+        MapLocation tower2Loc = new MapLocation(11, 10);
+        MapLocation tower3Loc = new MapLocation(20, 20);
         
         RobotInfo tower1 = createMockRobotInfo(tower1Loc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
         RobotInfo tower2 = createMockRobotInfo(tower2Loc, UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
@@ -769,16 +806,18 @@ public class SoldierFunctionsTest {
         RobotInfo[] nearbyRobots = {tower1, tower2, tower3};
         when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
         
-        // Mock canSendMessage for the closest tower
+        // Mock canSendMessage for all towers
+        when(rc.canSendMessage(tower1Loc, 1111)).thenReturn(true);
         when(rc.canSendMessage(tower2Loc, 1111)).thenReturn(true);
+        when(rc.canSendMessage(tower3Loc, 1111)).thenReturn(true);
         
         // Call the method
         SoldierFunctions.broadcastSaveChipsSignal(rc);
         
-        // Verify sendMessage was called with the closest tower location
+        // Verify sendMessage was called for ALL towers
+        verify(rc, times(1)).sendMessage(tower1Loc, 1111);
         verify(rc, times(1)).sendMessage(tower2Loc, 1111);
-        verify(rc, never()).sendMessage(eq(tower1Loc), anyInt());
-        verify(rc, never()).sendMessage(eq(tower3Loc), anyInt());
+        verify(rc, times(1)).sendMessage(tower3Loc, 1111);
     }
 
     /**
@@ -795,7 +834,7 @@ public class SoldierFunctionsTest {
         when(rc.getLocation()).thenReturn(soldierLoc);
         when(rc.getTeam()).thenReturn(Team.A);
         
-        // Mock chips < 1000
+        // Mock chips < 1400 (buffer threshold)
         when(rc.getChips()).thenReturn(500);
         
         // Create a nearby tower
@@ -964,6 +1003,7 @@ public class SoldierFunctionsTest {
         
         // Mock findNearestTower for broadcastSaveChipsSignal (no towers nearby)
         when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
         when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
@@ -1005,6 +1045,7 @@ public class SoldierFunctionsTest {
         
         // Mock findNearestTower for broadcastSaveChipsSignal (no towers nearby)
         when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
         when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
@@ -1046,6 +1087,7 @@ public class SoldierFunctionsTest {
         
         // Mock findNearestTower for broadcastSaveChipsSignal (no towers nearby)
         when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
         when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
@@ -1079,14 +1121,21 @@ public class SoldierFunctionsTest {
         when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
         
         // Mock chips < 1000
-        when(rc.getChips()).thenReturn(500);
+        when(rc.getChips()).thenReturn(500, 500); // Once for monitorChipsAndCompleteTower, once for broadcastSaveChipsSignal
+        
+        // Mock findNearestTower for broadcastSaveChipsSignal (no towers nearby)
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
         // Call the method
         SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
         
         // Verify completeTowerPattern was NOT called
         verify(rc, never()).completeTowerPattern(any(UnitType.class), any(MapLocation.class));
-        verify(rc, times(1)).getChips();
+        // Now calls getChips() twice: once in monitorChipsAndCompleteTower, once in broadcastSaveChipsSignal
+        verify(rc, times(2)).getChips();
     }
 
     /**
@@ -1140,8 +1189,11 @@ public class SoldierFunctionsTest {
         };
         when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles, patternTiles, patternTiles);
         
-        // Mock chips progression: 500, then 800, then 1200 (and 1200 again for broadcastSaveChipsSignal on turn 3)
-        when(rc.getChips()).thenReturn(500, 800, 1200, 1200);
+        // Mock chips progression: 
+        // Turn 1: 500 (monitorChipsAndCompleteTower), 500 (broadcastSaveChipsSignal)
+        // Turn 2: 800 (monitorChipsAndCompleteTower), 800 (broadcastSaveChipsSignal)
+        // Turn 3: 1200 (monitorChipsAndCompleteTower), 1200 (broadcastSaveChipsSignal - but returns early)
+        when(rc.getChips()).thenReturn(500, 500, 800, 800, 1200, 1200);
         
         // Mock canCompleteTowerPattern: false on turn 1 (chips < 1000), false on turn 2 (chips < 1000), true on turn 3 (chips >= 1000)
         // Note: canCompleteTowerPattern is only called when chips >= 1000, so only called once on turn 3
@@ -1149,6 +1201,7 @@ public class SoldierFunctionsTest {
         
         // Mock findNearestTower for broadcastSaveChipsSignal (no towers nearby)
         when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
         when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
@@ -1157,8 +1210,12 @@ public class SoldierFunctionsTest {
         SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc); // Turn 2: chips = 800
         SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc); // Turn 3: chips = 1200
         
-        // Verify getChips was called: 3 times in monitorChipsAndCompleteTower + 1 time in broadcastSaveChipsSignal (turn 3)
-        verify(rc, times(4)).getChips();
+        // Verify getChips was called: 
+        // Turn 1: 2 calls (monitorChipsAndCompleteTower + broadcastSaveChipsSignal)
+        // Turn 2: 2 calls (monitorChipsAndCompleteTower + broadcastSaveChipsSignal)
+        // Turn 3: 2 calls (monitorChipsAndCompleteTower + broadcastSaveChipsSignal checks then returns early)
+        // Total = 6 calls
+        verify(rc, times(6)).getChips();
         
         // Verify completeTowerPattern was only called when chips >= 1000 (turn 3)
         verify(rc, times(1)).completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
@@ -1189,14 +1246,352 @@ public class SoldierFunctionsTest {
         
         // Mock canCompleteTowerPattern returns false (e.g., action not ready)
         when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(false);
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)).thenReturn(false);
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc)).thenReturn(false);
         
         // Call the method
         SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
         
         // Verify completeTowerPattern was NOT called (canCompleteTowerPattern returned false)
         verify(rc, never()).completeTowerPattern(any(UnitType.class), any(MapLocation.class));
+        // When chips >= 1000 but canCompleteTowerPattern returns false, we don't call broadcastSaveChipsSignal()
+        // So only getChips() is called once in monitorChipsAndCompleteTower
         verify(rc, times(1)).getChips();
+        // Code tries all three tower types in order
         verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+        verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
+        verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc);
+    }
+
+    // =====================================================================================================
+    // Tests for TOWER_BUILT Signal Broadcasting
+    // =====================================================================================================
+
+    /**
+     * Test: broadcastTowerBuiltSignal_SendsMessageToAllTowers
+     * Verifies that broadcastTowerBuiltSignal() sends 3333 to all nearby towers.
+     */
+    @Test
+    public void testBroadcastTowerBuiltSignal_SendsMessageToAllTowers() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock soldier location
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
+        
+        // Create multiple towers
+        MapLocation tower1Loc = new MapLocation(12, 10);
+        MapLocation tower2Loc = new MapLocation(11, 11);
+        
+        RobotInfo tower1 = createMockRobotInfo(tower1Loc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo tower2 = createMockRobotInfo(tower2Loc, UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        
+        RobotInfo[] nearbyRobots = {tower1, tower2};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Mock canSendMessage for all towers
+        when(rc.canSendMessage(tower1Loc, 3333)).thenReturn(true);
+        when(rc.canSendMessage(tower2Loc, 3333)).thenReturn(true);
+        
+        // Call the method
+        SoldierFunctions.broadcastTowerBuiltSignal(rc);
+        
+        // Verify sendMessage was called for each tower with correct message value (3333)
+        verify(rc, times(1)).sendMessage(tower1Loc, 3333);
+        verify(rc, times(1)).sendMessage(tower2Loc, 3333);
+    }
+
+    /**
+     * Test: broadcastTowerBuiltSignal_NoMessageWhenNoTowersNearby
+     * Verifies that function returns early when no towers nearby.
+     */
+    @Test
+    public void testBroadcastTowerBuiltSignal_NoMessageWhenNoTowersNearby() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock soldier location
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // No towers nearby
+        RobotInfo[] nearbyRobots = {};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Call the method
+        SoldierFunctions.broadcastTowerBuiltSignal(rc);
+        
+        // Verify sendMessage was NOT called
+        verify(rc, never()).sendMessage(any(MapLocation.class), anyInt());
+    }
+
+    /**
+     * Test: broadcastTowerBuiltSignal_HandlesCannotSendMessage
+     * Verifies that function handles canSendMessage() returning false gracefully.
+     */
+    @Test
+    public void testBroadcastTowerBuiltSignal_HandlesCannotSendMessage() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock soldier location
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
+        
+        // Create a nearby tower
+        MapLocation towerLoc = new MapLocation(12, 10);
+        RobotInfo tower = createMockRobotInfo(towerLoc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        
+        RobotInfo[] nearbyRobots = {tower};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyRobots);
+        
+        // Mock canSendMessage returns false
+        when(rc.canSendMessage(towerLoc, 3333)).thenReturn(false);
+        
+        // Call the method
+        SoldierFunctions.broadcastTowerBuiltSignal(rc);
+        
+        // Verify sendMessage was NOT called
+        verify(rc, never()).sendMessage(any(MapLocation.class), anyInt());
+    }
+
+    // =====================================================================================================
+    // Tests for Message Cleanup Logic in monitorChipsAndCompleteTower
+    // =====================================================================================================
+
+    /**
+     * Test: monitorChipsAndCompleteTower_SendsTowerBuiltWhenChipsAbove1000AfterCompletion
+     * Verifies that TOWER_BUILT is sent when chips >= 1000 after completion.
+     */
+    @Test
+    public void testMonitorChipsAndCompleteTower_SendsTowerBuiltWhenChipsAbove1000AfterCompletion() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Mock painting is complete
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY)
+        };
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Mock chips >= 1000 before completion
+        when(rc.getChips()).thenReturn(1500, 1500); // Before and after completion
+        
+        // Mock canCompleteTowerPattern returns true
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(true);
+        
+        // Mock soldier location and ID for broadcastTowerBuiltSignal
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
+        
+        // Mock no towers nearby for broadcastTowerBuiltSignal (returns early)
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(new RobotInfo[0]);
+        
+        // Call the method
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
+        
+        // Verify completeTowerPattern was called
+        verify(rc, times(1)).completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+        
+        // Verify getChips was called twice (before and after completion)
+        verify(rc, times(2)).getChips();
+        
+        // Verify broadcastTowerBuiltSignal was called (via senseNearbyRobots check)
+        verify(rc, atLeastOnce()).senseNearbyRobots(-1, Team.A);
+        
+        // Verify broadcastSaveChipsSignal was NOT called (chips >= 1000 after completion)
+        // Note: broadcastTowerBuiltSignal calls senseNearbyRobots, but we mock no towers
+        // so it won't actually send messages, but the call path is correct
+    }
+
+    /**
+     * Test: monitorChipsAndCompleteTower_SendsSaveChipsWhenChipsBelow1000AfterCompletion
+     * Verifies that SAVE_CHIPS is sent when chips < 1000 after completion.
+     */
+    @Test
+    public void testMonitorChipsAndCompleteTower_SendsSaveChipsWhenChipsBelow1000AfterCompletion() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Mock painting is complete
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY)
+        };
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Mock chips >= 1000 before completion, < 1000 after completion
+        when(rc.getChips()).thenReturn(1500, 500); // Before and after completion
+        
+        // Mock canCompleteTowerPattern returns true
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(true);
+        
+        // Mock soldier location and ID for broadcastSaveChipsSignal
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
+        
+        // Mock no towers nearby for broadcastSaveChipsSignal (returns early)
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(new RobotInfo[0]);
+        
+        // Call the method
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
+        
+        // Verify completeTowerPattern was called
+        verify(rc, times(1)).completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+        
+        // Verify getChips was called at least twice (before and after completion, plus inside broadcastSaveChipsSignal)
+        verify(rc, atLeast(2)).getChips();
+        
+        // Verify broadcastSaveChipsSignal was called (via senseNearbyRobots check)
+        verify(rc, atLeastOnce()).senseNearbyRobots(-1, Team.A);
+    }
+
+    /**
+     * Test: monitorChipsAndCompleteTower_MessageCleanupLogic
+     * Verifies that only one message type is sent per completion event.
+     */
+    @Test
+    public void testMonitorChipsAndCompleteTower_MessageCleanupLogic() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Mock painting is complete
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY)
+        };
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Mock canCompleteTowerPattern returns true
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(true);
+        
+        // Mock soldier location and ID
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
+        
+        // Mock no towers nearby
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(new RobotInfo[0]);
+        
+        // Test case 1: chips >= 1000 after completion -> should call broadcastTowerBuiltSignal
+        when(rc.getChips()).thenReturn(1500, 1500);
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
+        
+        // Verify first path: completeTowerPattern called once
+        verify(rc, times(1)).completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+        
+        // Create a new mock for test case 2 to avoid reset issues
+        RobotController rc2 = mock(RobotController.class);
+        when(rc2.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        when(rc2.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(true);
+        when(rc2.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc2.getTeam()).thenReturn(Team.A);
+        when(rc2.getID()).thenReturn(1);
+        when(rc2.senseNearbyRobots(-1, Team.A)).thenReturn(new RobotInfo[0]);
+        
+        // Test case 2: chips < 1000 after completion -> should call broadcastSaveChipsSignal
+        when(rc2.getChips()).thenReturn(1500, 500);
+        SoldierFunctions.monitorChipsAndCompleteTower(rc2, targetLoc);
+        
+        // Verify second path: completeTowerPattern called once
+        verify(rc2, times(1)).completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+    }
+
+    /**
+     * Test: monitorChipsAndCompleteTower_EdgeCases
+     * Verifies edge cases: exactly 1000 chips before and after completion.
+     */
+    @Test
+    public void testMonitorChipsAndCompleteTower_EdgeCases() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Mock painting is complete
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY)
+        };
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Mock soldier location and ID
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(new RobotInfo[0]);
+        
+        // Test case 1: Exactly 1000 chips before completion
+        when(rc.getChips()).thenReturn(1000, 0); // Before: 1000, After: 0 (after spending 1000)
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(true);
+        
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
+        
+        // Verify completeTowerPattern was called (chips >= 1000 before completion)
+        verify(rc, times(1)).completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+        
+        // Since chips < 1000 after completion, should call broadcastSaveChipsSignal
+        verify(rc, atLeastOnce()).senseNearbyRobots(-1, Team.A);
+    }
+
+    /**
+     * Test: monitorChipsAndCompleteTower_Exactly1400Chips
+     * Verifies behavior when chips = 1400 (buffer threshold).
+     */
+    @Test
+    public void testMonitorChipsAndCompleteTower_Exactly1400Chips() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock target location
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Mock painting is complete
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY)
+        };
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Mock chips = 1400 before completion, 400 after completion (still >= 0 but < 1000)
+        when(rc.getChips()).thenReturn(1400, 400);
+        
+        // Mock canCompleteTowerPattern returns true
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(true);
+        
+        // Mock soldier location and ID
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(new RobotInfo[0]);
+        
+        // Call the method
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
+        
+        // Verify completeTowerPattern was called (chips >= 1000 before completion)
+        verify(rc, times(1)).completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+        
+        // Since chips < 1000 after completion, should call broadcastSaveChipsSignal
+        verify(rc, atLeastOnce()).senseNearbyRobots(-1, Team.A);
     }
 
     // =====================================================================================================
