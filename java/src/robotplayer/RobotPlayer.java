@@ -72,6 +72,12 @@ public class RobotPlayer {
      * Moppers should only be built if count falls below this threshold.
      */
     private static final int MOPPER_UTILITY_QUOTA = 3;
+    
+    /**
+     * Soldier utility quota - minimum number of Soldiers to maintain for tower building.
+     * Soldiers should only be built if count falls below this threshold.
+     */
+    private static final int SOLDIER_UTILITY_QUOTA = 2;
 
     /**
      * Soldier memory: Known locations of allied towers.
@@ -276,6 +282,22 @@ public class RobotPlayer {
         }
         return count;
     }
+    
+    /**
+     * Count nearby allied Soldiers within sensor range.
+     * @param rc The RobotController instance
+     * @return Count of nearby allied Soldiers
+     */
+    private static int countNearbySoldiers(RobotController rc) throws GameActionException {
+        int count = 0;
+        RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
+        for (RobotInfo robot : nearbyRobots) {
+            if (robot.type == UnitType.SOLDIER) {
+                count++;
+            }
+        }
+        return count;
+    }
 
     /**
      * Count nearby allied towers.
@@ -370,6 +392,21 @@ public class RobotPlayer {
         }
         
         // If no global count available, use local count
+        return nearbyCount;
+    }
+    
+    /**
+     * Get the current global Soldier count using local sensing and message-based estimates.
+     * Combines nearby Soldiers with global count from messages for best estimate.
+     * @param rc The RobotController instance
+     * @return Best estimate of current global Soldier count
+     */
+    private static int getGlobalSoldierCount(RobotController rc) throws GameActionException {
+        int nearbyCount = countNearbySoldiers(rc);
+        
+        // If we have a global count from messages, use the maximum of local and global
+        // This ensures we don't underestimate due to sensing limitations
+        // Note: Currently no message-based Soldier count tracking, using local count only
         return nearbyCount;
     }
 
@@ -599,9 +636,10 @@ public class RobotPlayer {
         // ============================================================================================
         // Quota check must occur BEFORE macro-saving check to ensure Splasher production is prioritized
         int currentChips = rc.getChips();
+        int currentPaint = rc.getPaint();
         int currentSplasherQuota = calculateMinimumSplasherQuota(rc);
         int currentSplasherCount = getCurrentSplasherCount(rc);
-        boolean quotaSavingNeeded = (currentSplasherCount < currentSplasherQuota) && (currentChips < 400);
+        boolean quotaSavingNeeded = (currentSplasherCount < currentSplasherQuota) && ((currentChips < 400) || (currentPaint < 300));
         
         // Log quota check details every turn for diagnosis
         System.out.println("[SPLASHER_QUOTA_CHECK] Tower #" + towerID + " @ Round " + roundNum + 
@@ -686,31 +724,29 @@ public class RobotPlayer {
         
         // Always use location-based offset to prevent all towers from syncing to same counter
         // This ensures different towers spawn different types on the same round
-        // Strategy: Use round number * 3 to advance base counter, then add location offset
-        // This creates a distributed round-robin where each tower maintains its own sequence
+        // Strategy: Counter only advances after successful builds, not based on round number
+        // This prevents counter from advancing when production is blocked
         int towerOffset = locationHash; // Each tower gets a unique offset (0, 1, or 2)
         
-        // Determine base counter
+        // Determine base counter - prioritize messages, then use previous counter, only initialize if needed
         if (maxCounterFromMessages >= 0) {
-            // We have messages - use the maximum counter, but round to nearest multiple of 3
-            // Then add location offset to maintain diversity
+            // We have messages - use the maximum counter from other towers
+            // Round to nearest multiple of 3 to maintain alignment, then add location offset
             int messageBase = (maxCounterFromMessages / 3) * 3;
-            int roundBase = roundNum * 3;
-            int baseCounter = Math.max(messageBase, roundBase);
-            spawnIndex = calculateNextSpawnIndex(baseCounter + towerOffset);
-            globalSpawnCounter = baseCounter + towerOffset;
+            globalSpawnCounter = messageBase + towerOffset;
+            spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
             System.out.println("[SPAWN_INDEX] Tower #" + towerID + " calculated from messages | maxCounterFromMessages: " + maxCounterFromMessages + 
-                              " | messageBase: " + messageBase + " | roundBase: " + roundBase + 
-                              " | baseCounter: " + baseCounter + " | towerOffset: " + towerOffset + 
+                              " | messageBase: " + messageBase + " | towerOffset: " + towerOffset + 
                               " | spawnIndex: " + spawnIndex + " | globalSpawnCounter: " + globalSpawnCounter);
         } else if (globalSpawnCounter >= 0) {
             // We have a previous counter - use it (it already includes location offset)
+            // Counter is frozen when production is blocked, only advances after successful builds
             // Just recalculate spawn index from it
             spawnIndex = calculateNextSpawnIndex(globalSpawnCounter);
             System.out.println("[SPAWN_INDEX] Tower #" + towerID + " using previous counter | globalSpawnCounter: " + globalSpawnCounter + 
                               " | spawnIndex: " + spawnIndex);
         } else {
-            // First spawn - use round number + location offset
+            // First spawn - initialize counter with round number + location offset
             int baseCounter = roundNum * 3;
             spawnIndex = calculateNextSpawnIndex(baseCounter + towerOffset);
             globalSpawnCounter = baseCounter + towerOffset;
@@ -727,7 +763,8 @@ public class RobotPlayer {
         // Skip production if saving chips for construction
         if (!savingChips) {
             // Log production decision with full context
-            int currentPaint = rc.getPaint();
+            // Re-read paint to get current value (may have changed since quota check)
+            currentPaint = rc.getPaint();
             System.out.println("[PRODUCTION] Tower #" + towerID + " attempting production @ Round " + roundNum + 
                               " | savingChips=false | chips: " + currentChips + " | paint: " + currentPaint);
             
@@ -735,15 +772,24 @@ public class RobotPlayer {
             // P2: PAINT SAVING MECHANISM
             // ============================================================================================
             // Pause production if paint < 300 (Splasher requirement)
-            // Exception: Allow Mopper production if paint >= 100 AND Mopper quota unmet
+            // Exception: Allow Mopper production ONLY if paint >= 100 AND Mopper quota unmet AND Splasher quota is met
+            // Block Mopper production when Splasher quota unmet to force paint saving for high-priority units
             if (currentPaint < 300) {
-                // Check Mopper quota - if unmet and paint >= 100, allow Mopper production
+                int splasherQuota = calculateMinimumSplasherQuota(rc);
+                int globalSplasherCount = getCurrentSplasherCount(rc);
+                boolean splasherQuotaMet = globalSplasherCount >= splasherQuota;
+                
+                // Check Mopper quota - only allow Mopper production if Splasher quota is met OR emergency case
                 int globalMopperCount = getGlobalMopperCount(rc);
-                if (currentPaint >= 100 && globalMopperCount < MOPPER_UTILITY_QUOTA) {
-                    System.out.println("[PAINT_SHORTAGE] Tower #" + towerID + " paint: " + currentPaint + " < 300, but Mopper quota unmet (" + globalMopperCount + " < " + MOPPER_UTILITY_QUOTA + ") - allowing Mopper production");
+                if (currentPaint >= 100 && globalMopperCount < MOPPER_UTILITY_QUOTA && splasherQuotaMet) {
+                    System.out.println("[PAINT_SHORTAGE] Tower #" + towerID + " paint: " + currentPaint + " < 300, but Mopper quota unmet (" + globalMopperCount + " < " + MOPPER_UTILITY_QUOTA + ") and Splasher quota met - allowing Mopper production");
                     // Allow Mopper production (will be handled in quota-based production below)
                 } else {
-                    System.out.println("[PAINT_SHORTAGE] Tower #" + towerID + " pausing production - paint: " + currentPaint + " < 300 (Splasher requirement)");
+                    if (currentPaint >= 100 && !splasherQuotaMet) {
+                        System.out.println("[PAINT_SHORTAGE] Tower #" + towerID + " paint: " + currentPaint + " < 300, Splasher quota unmet (" + globalSplasherCount + " < " + splasherQuota + ") - blocking ALL production to save paint");
+                    } else {
+                        System.out.println("[PAINT_SHORTAGE] Tower #" + towerID + " pausing production - paint: " + currentPaint + " < 300 (Splasher requirement)");
+                    }
                     return; // Exit early, accumulate paint
                 }
             }
@@ -777,6 +823,16 @@ public class RobotPlayer {
                             rc.buildRobot(UnitType.SPLASHER, nextLoc);
                             System.out.println("[QUOTA_PRODUCTION] ✓ BUILT A SPLASHER at " + nextLoc + " (quota-based production, chips: " + currentChips + ", paint: " + currentPaint + ")");
                             built = true;
+                            // Increment global spawn counter after successful build
+                            globalSpawnCounter++;
+                            // Broadcast updated counter to other towers
+                            try {
+                                int counterValue = globalSpawnCounter % 1000; // Ensure value is in range 0-999
+                                rc.broadcastMessage(counterValue);
+                                System.out.println("[SPAWN_INDEX] Tower #" + towerID + " broadcasted updated globalSpawnCounter: " + globalSpawnCounter + " (value: " + counterValue + ") after SPLASHER build");
+                            } catch (Exception e) {
+                                System.out.println("[SPAWN_INDEX] Tower #" + towerID + " failed to broadcast counter after SPLASHER build: " + e.getMessage());
+                            }
                             break;
                         }
                     }
@@ -789,62 +845,110 @@ public class RobotPlayer {
                 }
             }
             
-            // Priority 2: Mopper production (only if Splasher wasn't built AND quota unmet)
+            // Priority 2: Mopper production (only if Splasher wasn't built AND quota unmet AND Splasher quota is met)
+            // Block Mopper production when Splasher quota unmet to prioritize high-priority units
             if (!built && currentChips >= 300 && currentPaint >= 100) {
-                int globalMopperCount = getGlobalMopperCount(rc);
+                int splasherQuota = calculateMinimumSplasherQuota(rc);
+                int globalSplasherCount = getCurrentSplasherCount(rc);
+                boolean splasherQuotaMet = globalSplasherCount >= splasherQuota;
                 
-                System.out.println("[QUOTA_CHECK] Tower #" + towerID + " | Mopper quota: " + MOPPER_UTILITY_QUOTA + " | current count: " + globalMopperCount);
-                
-                if (globalMopperCount < MOPPER_UTILITY_QUOTA) {
-                    System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build MOPPER (quota unmet: " + globalMopperCount + " < " + MOPPER_UTILITY_QUOTA + ")");
-                    // Try to build Mopper
-                    for (int i = 0; i < directions.length && !built; i++) {
-                        Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
-                        MapLocation nextLoc = rc.getLocation().add(dir);
-                        
-                        if (!rc.onTheMap(nextLoc)) {
-                            continue;
-                        }
-                        
-                        if (rc.canBuildRobot(UnitType.MOPPER, nextLoc)) {
-                            rc.buildRobot(UnitType.MOPPER, nextLoc);
-                            System.out.println("[QUOTA_PRODUCTION] ✓ BUILT A MOPPER at " + nextLoc + " (quota-based production, chips: " + currentChips + ", paint: " + currentPaint + ")");
-                            built = true;
-                            break;
-                        }
-                    }
+                // Only allow Mopper production if Splasher quota is met (to avoid defaulting to cheap units)
+                if (splasherQuotaMet) {
+                    int globalMopperCount = getGlobalMopperCount(rc);
                     
-                    if (!built) {
-                        System.out.println("[QUOTA_PRODUCTION] ✗ Failed to build MOPPER (no valid location)");
+                    System.out.println("[QUOTA_CHECK] Tower #" + towerID + " | Mopper quota: " + MOPPER_UTILITY_QUOTA + " | current count: " + globalMopperCount);
+                    
+                    if (globalMopperCount < MOPPER_UTILITY_QUOTA) {
+                        System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build MOPPER (quota unmet: " + globalMopperCount + " < " + MOPPER_UTILITY_QUOTA + ", Splasher quota met)");
+                        // Try to build Mopper
+                        for (int i = 0; i < directions.length && !built; i++) {
+                            Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+                            MapLocation nextLoc = rc.getLocation().add(dir);
+                            
+                            if (!rc.onTheMap(nextLoc)) {
+                                continue;
+                            }
+                            
+                            if (rc.canBuildRobot(UnitType.MOPPER, nextLoc)) {
+                                rc.buildRobot(UnitType.MOPPER, nextLoc);
+                                System.out.println("[QUOTA_PRODUCTION] ✓ BUILT A MOPPER at " + nextLoc + " (quota-based production, chips: " + currentChips + ", paint: " + currentPaint + ")");
+                                built = true;
+                                // Increment global spawn counter after successful build
+                                globalSpawnCounter++;
+                                // Broadcast updated counter to other towers
+                                try {
+                                    int counterValue = globalSpawnCounter % 1000; // Ensure value is in range 0-999
+                                    rc.broadcastMessage(counterValue);
+                                    System.out.println("[SPAWN_INDEX] Tower #" + towerID + " broadcasted updated globalSpawnCounter: " + globalSpawnCounter + " (value: " + counterValue + ") after MOPPER build");
+                                } catch (Exception e) {
+                                    System.out.println("[SPAWN_INDEX] Tower #" + towerID + " failed to broadcast counter after MOPPER build: " + e.getMessage());
+                                }
+                                break;
+                            }
+                        }
+                        
+                        if (!built) {
+                            System.out.println("[QUOTA_PRODUCTION] ✗ Failed to build MOPPER (no valid location)");
+                        }
+                    } else {
+                        System.out.println("[QUOTA_CHECK] Tower #" + towerID + " Mopper quota met (" + globalMopperCount + " >= " + MOPPER_UTILITY_QUOTA + ") - skipping Mopper production");
                     }
                 } else {
-                    System.out.println("[QUOTA_CHECK] Tower #" + towerID + " Mopper quota met (" + globalMopperCount + " >= " + MOPPER_UTILITY_QUOTA + ") - skipping Mopper production");
+                    System.out.println("[QUOTA_CHECK] Tower #" + towerID + " blocking Mopper production - Splasher quota unmet (" + globalSplasherCount + " < " + splasherQuota + ")");
                 }
             }
             
             // Priority 3: Soldier production (only if neither Splasher nor Mopper were built)
-            // Soldiers are lower priority but can be built if resources allow
+            // Soldiers are prioritized for tower building when quota unmet
+            // Allow Soldier production at paint >= 200 even if paint < 300 (if Splasher quota met)
             if (!built && currentChips >= 250 && currentPaint >= 200) {
-                System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build SOLDIER (fallback production)");
-                // Try to build Soldier
-                for (int i = 0; i < directions.length && !built; i++) {
-                    Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
-                    MapLocation nextLoc = rc.getLocation().add(dir);
-                    
-                    if (!rc.onTheMap(nextLoc)) {
-                        continue;
-                    }
-                    
-                    if (rc.canBuildRobot(UnitType.SOLDIER, nextLoc)) {
-                        rc.buildRobot(UnitType.SOLDIER, nextLoc);
-                        System.out.println("[QUOTA_PRODUCTION] ✓ BUILT A SOLDIER at " + nextLoc + " (fallback production, chips: " + currentChips + ", paint: " + currentPaint + ")");
-                        built = true;
-                        break;
-                    }
-                }
+                int splasherQuota = calculateMinimumSplasherQuota(rc);
+                int globalSplasherCount = getCurrentSplasherCount(rc);
+                boolean splasherQuotaMet = globalSplasherCount >= splasherQuota;
                 
-                if (!built) {
-                    System.out.println("[QUOTA_PRODUCTION] ✗ Failed to build SOLDIER (no valid location)");
+                // Allow Soldier production if Splasher quota met OR if paint >= 200 (lower requirement than Splasher)
+                if (splasherQuotaMet || currentPaint >= 200) {
+                    int globalSoldierCount = getGlobalSoldierCount(rc);
+                    
+                    System.out.println("[QUOTA_CHECK] Tower #" + towerID + " | Soldier quota: " + SOLDIER_UTILITY_QUOTA + " | current count: " + globalSoldierCount);
+                    
+                    if (globalSoldierCount < SOLDIER_UTILITY_QUOTA) {
+                        System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build SOLDIER (quota unmet: " + globalSoldierCount + " < " + SOLDIER_UTILITY_QUOTA + ")");
+                        // Try to build Soldier
+                        for (int i = 0; i < directions.length && !built; i++) {
+                            Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+                            MapLocation nextLoc = rc.getLocation().add(dir);
+                            
+                            if (!rc.onTheMap(nextLoc)) {
+                                continue;
+                            }
+                            
+                            if (rc.canBuildRobot(UnitType.SOLDIER, nextLoc)) {
+                                rc.buildRobot(UnitType.SOLDIER, nextLoc);
+                                System.out.println("[QUOTA_PRODUCTION] ✓ BUILT A SOLDIER at " + nextLoc + " (quota-based production, chips: " + currentChips + ", paint: " + currentPaint + ")");
+                                built = true;
+                                // Increment global spawn counter after successful build
+                                globalSpawnCounter++;
+                                // Broadcast updated counter to other towers
+                                try {
+                                    int counterValue = globalSpawnCounter % 1000; // Ensure value is in range 0-999
+                                    rc.broadcastMessage(counterValue);
+                                    System.out.println("[SPAWN_INDEX] Tower #" + towerID + " broadcasted updated globalSpawnCounter: " + globalSpawnCounter + " (value: " + counterValue + ") after SOLDIER build");
+                                } catch (Exception e) {
+                                    System.out.println("[SPAWN_INDEX] Tower #" + towerID + " failed to broadcast counter after SOLDIER build: " + e.getMessage());
+                                }
+                                break;
+                            }
+                        }
+                        
+                        if (!built) {
+                            System.out.println("[QUOTA_PRODUCTION] ✗ Failed to build SOLDIER (no valid location)");
+                        }
+                    } else {
+                        System.out.println("[QUOTA_CHECK] Tower #" + towerID + " Soldier quota met (" + globalSoldierCount + " >= " + SOLDIER_UTILITY_QUOTA + ") - skipping Soldier production");
+                    }
+                } else {
+                    System.out.println("[QUOTA_CHECK] Tower #" + towerID + " blocking Soldier production - paint insufficient (" + currentPaint + " < 200)");
                 }
             }
             
