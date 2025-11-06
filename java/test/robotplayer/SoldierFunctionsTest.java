@@ -1082,14 +1082,21 @@ public class SoldierFunctionsTest {
         when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
         
         // Mock chips < 1000
-        when(rc.getChips()).thenReturn(500);
+        when(rc.getChips()).thenReturn(500, 500); // Once for monitorChipsAndCompleteTower, once for broadcastSaveChipsSignal
+        
+        // Mock findNearestTower for broadcastSaveChipsSignal (no towers nearby)
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
+        when(rc.getLocation()).thenReturn(new MapLocation(10, 10));
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
         // Call the method
         SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
         
         // Verify completeTowerPattern was NOT called
         verify(rc, never()).completeTowerPattern(any(UnitType.class), any(MapLocation.class));
-        verify(rc, times(1)).getChips();
+        // Now calls getChips() twice: once in monitorChipsAndCompleteTower, once in broadcastSaveChipsSignal
+        verify(rc, times(2)).getChips();
     }
 
     /**
@@ -1143,8 +1150,11 @@ public class SoldierFunctionsTest {
         };
         when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles, patternTiles, patternTiles);
         
-        // Mock chips progression: 500, then 800, then 1200 (and 1200 again for broadcastSaveChipsSignal on turn 3)
-        when(rc.getChips()).thenReturn(500, 800, 1200, 1200);
+        // Mock chips progression: 
+        // Turn 1: 500 (monitorChipsAndCompleteTower), 500 (broadcastSaveChipsSignal)
+        // Turn 2: 800 (monitorChipsAndCompleteTower), 800 (broadcastSaveChipsSignal)
+        // Turn 3: 1200 (monitorChipsAndCompleteTower), 1200 (broadcastSaveChipsSignal - but returns early)
+        when(rc.getChips()).thenReturn(500, 500, 800, 800, 1200, 1200);
         
         // Mock canCompleteTowerPattern: false on turn 1 (chips < 1000), false on turn 2 (chips < 1000), true on turn 3 (chips >= 1000)
         // Note: canCompleteTowerPattern is only called when chips >= 1000, so only called once on turn 3
@@ -1161,8 +1171,12 @@ public class SoldierFunctionsTest {
         SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc); // Turn 2: chips = 800
         SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc); // Turn 3: chips = 1200
         
-        // Verify getChips was called: 3 times in monitorChipsAndCompleteTower + 1 time in broadcastSaveChipsSignal (turn 3)
-        verify(rc, times(4)).getChips();
+        // Verify getChips was called: 
+        // Turn 1: 2 calls (monitorChipsAndCompleteTower + broadcastSaveChipsSignal)
+        // Turn 2: 2 calls (monitorChipsAndCompleteTower + broadcastSaveChipsSignal)
+        // Turn 3: 2 calls (monitorChipsAndCompleteTower + broadcastSaveChipsSignal checks then returns early)
+        // Total = 6 calls
+        verify(rc, times(6)).getChips();
         
         // Verify completeTowerPattern was only called when chips >= 1000 (turn 3)
         verify(rc, times(1)).completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
@@ -1193,14 +1207,21 @@ public class SoldierFunctionsTest {
         
         // Mock canCompleteTowerPattern returns false (e.g., action not ready)
         when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)).thenReturn(false);
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)).thenReturn(false);
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc)).thenReturn(false);
         
         // Call the method
         SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
         
         // Verify completeTowerPattern was NOT called (canCompleteTowerPattern returned false)
         verify(rc, never()).completeTowerPattern(any(UnitType.class), any(MapLocation.class));
+        // When chips >= 1000 but canCompleteTowerPattern returns false, we don't call broadcastSaveChipsSignal()
+        // So only getChips() is called once in monitorChipsAndCompleteTower
         verify(rc, times(1)).getChips();
+        // Code tries all three tower types in order
         verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+        verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
+        verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc);
     }
 
     // =====================================================================================================

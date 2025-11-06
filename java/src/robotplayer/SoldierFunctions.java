@@ -390,17 +390,17 @@ public class SoldierFunctions {
 
     /** New Soldier Function 5: broadcastSaveChipsSignal
      * Broadcasts a "Save Chips" signal (message value 1111) to the nearest tower
-     * when the team's chips are below 1000 (the cost of a Level 1 Tower).
+     * when the team's chips are below 1400 (buffer threshold protecting 1000 chips needed for Level 1 Tower).
      * This signal indicates to towers that they should pause robot production
-     * and save chips for the 1000 chip cost.
+     * and save chips for the 1000 chip cost (with 400 chip buffer for production costs).
      * 
      * @param rc The RobotController instance
      */
     public static void broadcastSaveChipsSignal(RobotController rc) throws GameActionException {
-        // Check if chips are below threshold (1000 chips = cost of Level 1 Tower)
+        // Check if chips are below buffer threshold (1400 chips = 1000 for construction + 400 buffer for production)
         int chips = rc.getChips();
-        if (chips >= 1000) {
-            return; // No need to save chips if we already have enough
+        if (chips >= 1400) {
+            return; // No need to save chips if we already have enough with buffer
         }
         
         // Find all nearby towers and send the "Save Chips" signal to each
@@ -464,17 +464,101 @@ public class SoldierFunctions {
         }
         
         if (messagesSent > 0) {
-            System.out.println("[SAVE_CHIPS] Soldier at " + rc.getLocation() + " sent SAVE_CHIPS signal to " + messagesSent + "/" + totalTowersFound + " tower(s) (chips: " + chips + " < 1000)");
+            System.out.println("[SAVE_CHIPS] Soldier at " + rc.getLocation() + " sent SAVE_CHIPS signal to " + messagesSent + "/" + totalTowersFound + " tower(s) (chips: " + chips + " < 1400)");
         } else {
             if (totalTowersFound == 0) {
-                System.out.println("[SAVE_CHIPS] Soldier at " + rc.getLocation() + " found NO towers nearby to send SAVE_CHIPS (chips: " + chips + " < 1000)");
+                System.out.println("[SAVE_CHIPS] Soldier at " + rc.getLocation() + " found NO towers nearby to send SAVE_CHIPS (chips: " + chips + " < 1400)");
             } else {
-                System.out.println("[SAVE_CHIPS] Soldier at " + rc.getLocation() + " found " + totalTowersFound + " tower(s) but could not send to any (chips: " + chips + " < 1000)");
+                System.out.println("[SAVE_CHIPS] Soldier at " + rc.getLocation() + " found " + totalTowersFound + " tower(s) but could not send to any (chips: " + chips + " < 1400)");
             }
         }
     }
 
-    /** New Soldier Function 6: isPaintingComplete
+    /** New Soldier Function 6: broadcastTowerBuiltSignal
+     * Sends a "Tower Built" signal (message value 3333) to all nearby towers
+     * when a tower has been successfully completed.
+     * This signal indicates to towers that construction was successful and they can
+     * safely resume production (if chips >= 1000).
+     * 
+     * Note: Soldiers cannot use broadcastMessage() - only towers can.
+     * This function uses sendMessage() to send TOWER_BUILT to each nearby tower,
+     * which will then rebroadcast it using broadcastMessage() to propagate to all towers.
+     * 
+     * @param rc The RobotController instance
+     */
+    public static void broadcastTowerBuiltSignal(RobotController rc) throws GameActionException {
+        // Find all nearby towers and send the "Tower Built" signal to each
+        RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
+        // Handle null case (e.g., in tests where senseNearbyRobots is not mocked)
+        if (nearbyRobots == null) {
+            return;
+        }
+        
+        int towerBuiltMessageValue = 3333; // Reserved value for "Tower Built" signal
+        int messagesSent = 0;
+        int soldierID = rc.getID();
+        MapLocation soldierLoc = rc.getLocation();
+        
+        for (RobotInfo robot : nearbyRobots) {
+            UnitType type = robot.type;
+            
+            // Check if this is a tower type (Paint, Money, or Defense towers at all levels)
+            boolean isTower = type == UnitType.LEVEL_ONE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                            type == UnitType.LEVEL_THREE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_ONE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_TWO_MONEY_TOWER ||
+                            type == UnitType.LEVEL_THREE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_ONE_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_TWO_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_THREE_DEFENSE_TOWER;
+            
+            if (isTower) {
+                MapLocation towerLoc = robot.location;
+                int towerID = robot.getID();
+                if (rc.canSendMessage(towerLoc, towerBuiltMessageValue)) {
+                    int bytecodeBefore = Clock.getBytecodeNum();
+                    rc.sendMessage(towerLoc, towerBuiltMessageValue);
+                    int bytecodeAfter = Clock.getBytecodeNum();
+                    int bytecodeUsed = bytecodeAfter - bytecodeBefore;
+                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                    System.out.println("[TOWER_BUILT] Soldier #" + soldierID + " at " + soldierLoc + " sent TOWER_BUILT (value: " + towerBuiltMessageValue + ") to Tower #" + towerID + " at " + towerLoc + " - Bytecode: " + bytecodeAfter + "/" + bytecodeLimit + " (used: " + bytecodeUsed + ")");
+                    messagesSent++;
+                } else {
+                    int bytecodeAtCheck = Clock.getBytecodeNum();
+                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                    System.out.println("[TOWER_BUILT] Soldier #" + soldierID + " at " + soldierLoc + " cannot send TOWER_BUILT (value: " + towerBuiltMessageValue + ") to Tower #" + towerID + " at " + towerLoc + " (canSendMessage=false) - Bytecode: " + bytecodeAtCheck + "/" + bytecodeLimit);
+                }
+            }
+        }
+        
+        int totalTowersFound = 0;
+        for (RobotInfo robot : nearbyRobots) {
+            UnitType type = robot.type;
+            boolean isTower = type == UnitType.LEVEL_ONE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                            type == UnitType.LEVEL_THREE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_ONE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_TWO_MONEY_TOWER ||
+                            type == UnitType.LEVEL_THREE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_ONE_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_TWO_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_THREE_DEFENSE_TOWER;
+            if (isTower) totalTowersFound++;
+        }
+        
+        if (messagesSent > 0) {
+            System.out.println("[TOWER_BUILT] Soldier at " + soldierLoc + " sent TOWER_BUILT signal to " + messagesSent + "/" + totalTowersFound + " tower(s)");
+        } else {
+            if (totalTowersFound == 0) {
+                System.out.println("[TOWER_BUILT] Soldier at " + soldierLoc + " found NO towers nearby to send TOWER_BUILT");
+            } else {
+                System.out.println("[TOWER_BUILT] Soldier at " + soldierLoc + " found " + totalTowersFound + " tower(s) but could not send to any");
+            }
+        }
+    }
+
+    /** New Soldier Function 7: isPaintingComplete
      * Checks if all pattern tiles have paint matching their marks.
      * Returns true only if all marked tiles (non-EMPTY marks) have matching paint.
      * Returns false if any marked tile has mismatched paint or no pattern is marked.
@@ -515,10 +599,16 @@ public class SoldierFunctions {
         return foundMarkedTile;
     }
 
-    /** New Soldier Function 7: monitorChipsAndCompleteTower
+    /** New Soldier Function 8: monitorChipsAndCompleteTower
      * Monitors chip count after painting is complete and calls completeTowerPattern()
-     * only when chips >= 1000 and canCompleteTowerPattern() returns true.
-     * This ensures continuous monitoring of chips until the threshold is met.
+     * only when chips >= 1000 (construction requirement) and canCompleteTowerPattern() returns true.
+     * After successful completion, sends TOWER_BUILT message (3333) to nearby towers using sendMessage(),
+     * which will then rebroadcast it to all towers. This ensures continuous monitoring of chips until the threshold is met.
+     * 
+     * Message Cleanup Logic: After tower completion, checks chip state:
+     * - If chips >= 1000: Sends TOWER_BUILT (skip SAVE_CHIPS)
+     * - If chips < 1000: Sends SAVE_CHIPS (skip TOWER_BUILT)
+     * This prevents conflicting signals in the same turn.
      * 
      * @param rc The RobotController instance
      * @param targetLoc The target location of the tower pattern
@@ -534,33 +624,43 @@ public class SoldierFunctions {
         int chips = rc.getChips();
         int soldierID = rc.getID();
         int roundNum = rc.getRoundNum();
-        System.out.println("[SOLDIER #" + soldierID + " @ RND " + roundNum + "] CHECKING CHIPS: Current Chips: " + chips + ". Waiting for 1000.");
+        System.out.println("[SOLDIER #" + soldierID + " @ RND " + roundNum + "] CHECKING CHIPS: Current Chips: " + chips + ". Waiting for 1000 (construction requirement).");
         
-        // Only complete tower if chips >= 1000
+        // Only complete tower if chips >= 1000 (construction requirement)
         if (chips >= 1000) {
             // Check if we can complete the tower pattern
+            boolean towerBuilt = false;
             if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) { // try to build a paint tower
                 rc.completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
                 rc.setTimelineMarker("Tower built", 0, 255, 0);
                 System.out.println("Built a paint tower at " + targetLoc + "!");
-                
-                // Broadcast "Save Chips" signal if needed
-                broadcastSaveChipsSignal(rc);
+                towerBuilt = true;
             } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)) { // try to build a money tower
                 rc.completeTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
                 rc.setTimelineMarker("Tower built", 0, 255, 255);
                 System.out.println("Built a money tower at " + targetLoc + "!");
-                
-                // Broadcast "Save Chips" signal if needed
-                broadcastSaveChipsSignal(rc);
+                towerBuilt = true;
             } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc)) { // try to build a defense tower
                 rc.completeTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc);
                 rc.setTimelineMarker("Tower built", 255, 255, 0);
                 System.out.println("Built a defense tower at " + targetLoc + "!");
-                
-                // Broadcast "Save Chips" signal if needed
-                broadcastSaveChipsSignal(rc);
+                towerBuilt = true;
+            }
             
+            // Message Cleanup Logic: Check chip state after completion and send appropriate message
+            if (towerBuilt) {
+                // Check chip state after tower completion
+                int chipsAfterCompletion = rc.getChips();
+                System.out.println("[TOWER_BUILT] Soldier #" + soldierID + " completed tower at " + targetLoc + " - chips after completion: " + chipsAfterCompletion);
+                
+                if (chipsAfterCompletion >= 1000) {
+                    // Chips still >= 1000 after completion - send TOWER_BUILT (skip SAVE_CHIPS)
+                    broadcastTowerBuiltSignal(rc);
+                } else {
+                    // Chips dropped below 1000 after completion - send SAVE_CHIPS (skip TOWER_BUILT)
+                    System.out.println("[TOWER_BUILT] Soldier #" + soldierID + " chips dropped below 1000 after completion - sending SAVE_CHIPS instead");
+                    broadcastSaveChipsSignal(rc);
+                }
             } else {
                 // Can't complete tower yet (e.g., action not ready)
                 System.out.println("Painting complete, chips >= 1000, but cannot complete tower pattern yet");
@@ -568,7 +668,9 @@ public class SoldierFunctions {
         
         } else {
             // Painting complete but chips < 1000 - continue monitoring
+            // Send SAVE_CHIPS signal to ensure towers continue saving chips
             System.out.println("Painting complete, but chips (" + chips + ") < 1000. Continuing to monitor...");
+            broadcastSaveChipsSignal(rc);
         }
     }
 }

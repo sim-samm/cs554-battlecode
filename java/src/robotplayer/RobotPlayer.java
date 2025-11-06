@@ -39,10 +39,17 @@ public class RobotPlayer {
     /**
      * Tower saving state: tracks whether tower should halt production to save chips.
      * Set to true when receiving SAVE_CHIPS message (value 1111).
-     * Set to false when chips >= 1000 (safety mechanism).
+     * Set to false when chips >= 1400 (buffer safety mechanism - protects 1000 chips needed for construction).
      * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
      */
     static boolean savingChips = false;
+
+    /**
+     * Last round when TOWER_BUILT message was relayed by this tower.
+     * Used for deduplication to prevent multiple relays in the same round (conserves message budget).
+     * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
+     */
+    static int lastTowerBuiltRound = -1;
 
     /**
      * Soldier memory: Known locations of allied towers.
@@ -295,6 +302,56 @@ public class RobotPlayer {
                 }
             }
             
+            // Check for TOWER_BUILT signal (value 3333) - indicates tower construction was successful
+            // When received, towers rebroadcast it to all towers and unconditionally reset saving state
+            // This leverages tower-to-tower broadcast (80 unit radius, no paint connection required)
+            if (msgValue == 3333) {
+                int currentChipsForTowerBuilt = rc.getChips();
+                
+                // Deduplication: Only relay if this is a new message (not already relayed this round)
+                boolean shouldRelay = (lastTowerBuiltRound != roundNum);
+                
+                // Precedence Logic: TOWER_BUILT unconditionally resets savingChips = false when received
+                // This takes precedence over SAVE_CHIPS messages, even if both are received this turn
+                boolean previousSavingState = savingChips;
+                if (savingChips) {
+                    savingChips = false;
+                    System.out.println("[TOWER_BUILT] Tower #" + towerID + " received TOWER_BUILT (value: 3333) from #" + senderID + " at round " + roundNum + " - unconditionally setting savingChips=false (precedence over SAVE_CHIPS)");
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                } else {
+                    System.out.println("[TOWER_BUILT] Tower #" + towerID + " received TOWER_BUILT (value: 3333) from #" + senderID + " at round " + roundNum + " (already not saving)");
+                }
+                
+                // Tower Relay Logic: Immediately rebroadcast TOWER_BUILT to propagate to all towers
+                if (shouldRelay) {
+                    try {
+                        rc.broadcastMessage(3333);
+                        lastTowerBuiltRound = roundNum;
+                        int bytecodeAfterBroadcast = Clock.getBytecodeNum();
+                        int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                        System.out.println("[TOWER_BUILT] Tower #" + towerID + " relayed TOWER_BUILT (value: 3333) to all towers - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                    } catch (Exception e) {
+                        System.out.println("[TOWER_BUILT] Tower #" + towerID + " failed to relay TOWER_BUILT: " + e.getMessage());
+                    }
+                } else {
+                    System.out.println("[TOWER_BUILT] Tower #" + towerID + " skipping relay (already relayed TOWER_BUILT this round)");
+                }
+                
+                // When TOWER_BUILT is received AND chips >= 1000, broadcast STOP_SAVING to all towers
+                if (currentChipsForTowerBuilt >= 1000) {
+                    try {
+                        rc.broadcastMessage(2222);
+                        int bytecodeAfterBroadcast = Clock.getBytecodeNum();
+                        int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                        System.out.println("[TOWER_BUILT] Tower #" + towerID + " broadcasted STOP_SAVING (value: 2222) after TOWER_BUILT with chips " + currentChipsForTowerBuilt + " >= 1000 - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                    } catch (Exception e) {
+                        System.out.println("[TOWER_BUILT] Tower #" + towerID + " failed to broadcast STOP_SAVING after TOWER_BUILT: " + e.getMessage());
+                    }
+                } else {
+                    System.out.println("[TOWER_BUILT] Tower #" + towerID + " received TOWER_BUILT but chips " + currentChipsForTowerBuilt + " < 1000 - not broadcasting STOP_SAVING");
+                }
+            }
+            
             if (msgValue >= 0 && msgValue < 1000) {
                 if (msgValue > maxCounterFromMessages) {
                     maxCounterFromMessages = msgValue;
@@ -309,14 +366,14 @@ public class RobotPlayer {
         int locationHash = ((towerLoc.x * 73856093) ^ (towerLoc.y * 19349663)) % 3;
         if (locationHash < 0) locationHash = -locationHash; // Ensure positive
         
-        // Auto-disable saving if chips >= 1000 (safety mechanism)
+        // Auto-disable saving if chips >= 1400 (buffer safety mechanism - protects 1000 chips needed for construction)
         // Broadcast STOP_SAVING signal to all towers when resuming production
         int currentChips = rc.getChips();
-        if (currentChips >= 1000) {
+        if (currentChips >= 1400) {
             if (savingChips) {
                 boolean previousSavingState = savingChips;
                 savingChips = false;
-                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " has enough chips (" + currentChips + " >= 1000) - setting savingChips=false");
+                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " has enough chips with buffer (" + currentChips + " >= 1400) - setting savingChips=false");
                 System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
                 
                 // Broadcast STOP_SAVING signal to all other towers
@@ -330,9 +387,29 @@ public class RobotPlayer {
                 }
             }
         } else {
+            // Auto-save: If chips < 1400 and savingChips == false, enable saving
+            // This ensures towers save chips even when soldiers cannot send messages
+            // Buffer of 1400 protects the 1000 chips needed for tower construction
+            if (!savingChips) {
+                boolean previousSavingState = savingChips;
+                savingChips = true;
+                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " auto-saving chips (" + currentChips + " < 1400) - setting savingChips=true");
+                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " savingChips flag changed: " + previousSavingState + " -> " + savingChips);
+                
+                // Broadcast SAVE_CHIPS to all other towers to propagate the state
+                try {
+                    rc.broadcastMessage(1111);
+                    int bytecodeAfterBroadcast = Clock.getBytecodeNum();
+                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " broadcasted SAVE_CHIPS (value: 1111) after auto-saving - Bytecode: " + bytecodeAfterBroadcast + "/" + bytecodeLimit);
+                } catch (Exception e) {
+                    System.out.println("[SAVE_CHIPS] Tower #" + towerID + " failed to broadcast SAVE_CHIPS after auto-saving: " + e.getMessage());
+                }
+            }
+            
             // Log chip status periodically when saving or when chips are low
             if (roundNum % 50 == 0) {
-                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " checking savingChips flag: value=" + savingChips + ", chips: " + currentChips + " < 1000");
+                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " checking savingChips flag: value=" + savingChips + ", chips: " + currentChips + " < 1400");
             }
         }
         
@@ -431,10 +508,10 @@ public class RobotPlayer {
             // Production halted due to chip saving
             int haltChips = rc.getChips();
             if (turnCount % 20 == 0) {
-                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " production HALTED - saving chips for construction (chips: " + haltChips + " < 1000, savingChips=true)");
+                System.out.println("[SAVE_CHIPS] Tower #" + towerID + " production HALTED - saving chips for construction (chips: " + haltChips + " < 1400, savingChips=true)");
             }
             // Also log when we check saving state but chips are low
-            System.out.println("[PRODUCTION] Tower #" + towerID + " at " + towerLoc + " SKIPPED production (savingChips=true, chips: " + haltChips + " < 1000)");
+            System.out.println("[PRODUCTION] Tower #" + towerID + " at " + towerLoc + " SKIPPED production (savingChips=true, chips: " + haltChips + " < 1400)");
         }
 
         // TODO: can we attack other bots?
@@ -465,6 +542,13 @@ public static void runSoldier(RobotController rc) throws GameActionException {
             targetLoc = null; // Clear target to force transition to exploration/attack mode
         } else {
             System.out.println("DEBUG: runSoldier - Target ruin at " + targetLoc + " is valid, proceeding with construction");
+            // Send SAVE_CHIPS signal early when we start working on a pattern and chips < 1400
+            // This ensures towers stop production early enough for chips to accumulate (buffer threshold)
+            int currentChips = rc.getChips();
+            if (currentChips < 1400) {
+                System.out.println("[SAVE_CHIPS] Soldier #" + rc.getID() + " found target ruin at " + targetLoc + " with chips " + currentChips + " < 1400 - sending SAVE_CHIPS signal");
+                SoldierFunctions.broadcastSaveChipsSignal(rc);
+            }
         }
     } else {
         System.out.println("DEBUG: runSoldier - No targetLoc found, will attack enemies");
@@ -495,6 +579,13 @@ public static void runSoldier(RobotController rc) throws GameActionException {
             System.out.println("DEBUG: runSoldier - Final validation before painting");
             if (!SoldierFunctions.isOccupiedByAlliedTower(rc, targetLoc)) {
                 System.out.println("DEBUG: runSoldier - Target still valid, painting pattern");
+                // Send periodic SAVE_CHIPS signal while painting pattern is in progress and chips < 1400
+                // This ensures towers continue to save chips while we're working on the pattern (buffer threshold)
+                int currentChips = rc.getChips();
+                if (currentChips < 1400) {
+                    System.out.println("[SAVE_CHIPS] Soldier #" + rc.getID() + " painting pattern at " + targetLoc + " with chips " + currentChips + " < 1400 - sending periodic SAVE_CHIPS signal");
+                    SoldierFunctions.broadcastSaveChipsSignal(rc);
+                }
                 // Fill in any spots in the pattern with the appropriate paint.
                 for (MapInfo patternTile : rc.senseNearbyMapInfos(targetLoc, 8)) {
                     if (patternTile.getMark() != patternTile.getPaint() && patternTile.getMark() != PaintType.EMPTY) {

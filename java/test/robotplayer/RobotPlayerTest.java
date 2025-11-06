@@ -105,6 +105,7 @@ public class RobotPlayerTest {
         RobotPlayer.globalSpawnCounter = -1;
         RobotPlayer.spawnIndex = 0;
         RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false; // Reset saving state
 
         // Create mock RobotController
         RobotController rc = mock(RobotController.class);
@@ -119,6 +120,9 @@ public class RobotPlayerTest {
         
         // Mock round number - start at 1, then increment for each call
         when(rc.getRoundNum()).thenReturn(1, 1, 1, 2, 2, 2);
+        
+        // Mock chips >= 1000 to allow production (auto-save won't trigger)
+        when(rc.getChips()).thenReturn(1500, 1500, 1500, 1500, 1500, 1500);
         
         // Mock a valid build location
         MapLocation buildLocation = new MapLocation(11, 10);
@@ -183,6 +187,7 @@ public class RobotPlayerTest {
         RobotPlayer.globalSpawnCounter = -1;
         RobotPlayer.spawnIndex = 0;
         RobotPlayer.turnCount = 0;
+        RobotPlayer.savingChips = false; // Reset saving state
 
         // Create mock RobotController
         RobotController rc = mock(RobotController.class);
@@ -194,6 +199,9 @@ public class RobotPlayerTest {
         // Mock location
         MapLocation towerLocation = new MapLocation(10, 10);
         when(rc.getLocation()).thenReturn(towerLocation);
+        
+        // Mock chips >= 1000 to allow production (auto-save won't trigger)
+        when(rc.getChips()).thenReturn(1500);
         
         // Mock build locations as valid
         when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
