@@ -1116,5 +1116,298 @@ public class SoldierFunctionsTest {
         verify(rc, times(1)).getChips();
         verify(rc, times(1)).canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
     }
+
+    // =====================================================================================================
+    // Tests for Memory-Based Tower Tracking and Exploration Functionality
+    // =====================================================================================================
+
+    /**
+     * Test: updateKnownAlliedTowers_AddsTowersToMemory
+     * Verifies that updateKnownAlliedTowers correctly scans nearby allies and adds tower locations to memory.
+     */
+    @Test
+    public void testUpdateKnownAlliedTowers_AddsTowersToMemory() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create mock allied robots - mix of towers and non-towers
+        MapLocation tower1Loc = new MapLocation(10, 10);
+        MapLocation tower2Loc = new MapLocation(15, 15);
+        MapLocation soldierLoc = new MapLocation(12, 12);
+        
+        RobotInfo tower1 = createMockRobotInfo(tower1Loc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo tower2 = createMockRobotInfo(tower2Loc, UnitType.LEVEL_TWO_MONEY_TOWER, Team.A);
+        RobotInfo soldier = createMockRobotInfo(soldierLoc, UnitType.SOLDIER, Team.A);
+        
+        RobotInfo[] nearbyAllies = {tower1, tower2, soldier};
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyAllies);
+        
+        // Create empty memory set
+        java.util.Set<MapLocation> knownTowerLocations = new java.util.HashSet<>();
+        
+        // Call the method
+        SoldierFunctions.updateKnownAlliedTowers(rc, knownTowerLocations);
+        
+        // Verify towers were added to memory (but not the soldier)
+        assertEquals("Should have 2 towers in memory", 2, knownTowerLocations.size());
+        assertTrue("Should contain tower1 location", knownTowerLocations.contains(tower1Loc));
+        assertTrue("Should contain tower2 location", knownTowerLocations.contains(tower2Loc));
+        assertFalse("Should not contain soldier location", knownTowerLocations.contains(soldierLoc));
+        verify(rc, times(1)).senseNearbyRobots(-1, Team.A);
+    }
+
+    /**
+     * Test: updateKnownAlliedTowers_HandlesEmptyNearbyAllies
+     * Verifies that updateKnownAlliedTowers handles the case when no allies are nearby.
+     */
+    @Test
+    public void testUpdateKnownAlliedTowers_HandlesEmptyNearbyAllies() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // No nearby allies
+        RobotInfo[] nearbyAllies = new RobotInfo[0];
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(nearbyAllies);
+        
+        // Create memory set with existing towers
+        java.util.Set<MapLocation> knownTowerLocations = new java.util.HashSet<>();
+        knownTowerLocations.add(new MapLocation(20, 20));
+        
+        // Call the method
+        SoldierFunctions.updateKnownAlliedTowers(rc, knownTowerLocations);
+        
+        // Verify memory set remains unchanged (no new towers added)
+        assertEquals("Should still have 1 tower in memory", 1, knownTowerLocations.size());
+        verify(rc, times(1)).senseNearbyRobots(-1, Team.A);
+    }
+
+    /**
+     * Test: findClosestRuin_UsesMemoryToSkipKnownTowers
+     * Verifies that findClosestRuin skips ruins that are in the memory set without sensor checks.
+     */
+    @Test
+    public void testFindClosestRuin_UsesMemoryToSkipKnownTowers() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create ruins - one in memory, one not
+        MapLocation knownTowerRuin = new MapLocation(12, 10); // distance squared = 4 (closer, but in memory)
+        MapLocation freeRuin = new MapLocation(15, 10); // distance squared = 25 (further, free)
+        
+        // Mock senseNearbyRuins to return both ruins
+        MapLocation[] nearbyRuins = {knownTowerRuin, freeRuin};
+        when(rc.senseNearbyRuins(-1)).thenReturn(nearbyRuins);
+        
+        // Create memory set with the known tower location
+        java.util.Set<MapLocation> knownTowerLocations = new java.util.HashSet<>();
+        knownTowerLocations.add(knownTowerRuin);
+        
+        // Mock senseRobotAtLocation for the free ruin (should not be called for known tower)
+        when(rc.senseRobotAtLocation(freeRuin)).thenReturn(null);
+        
+        // Call the method
+        MapLocation result = SoldierFunctions.findClosestRuin(rc, knownTowerLocations);
+        
+        // Verify it returns the free ruin (not the closer one in memory)
+        assertNotNull("Should return a ruin", result);
+        assertEquals("Should return the free ruin, not the one in memory", freeRuin, result);
+        // Verify we never checked the known tower location (memory hit)
+        verify(rc, never()).senseRobotAtLocation(knownTowerRuin);
+        verify(rc, times(1)).senseNearbyRuins(-1);
+    }
+
+    /**
+     * Test: findClosestRuin_AddsNewTowersToMemory
+     * Verifies that findClosestRuin adds newly discovered towers to memory.
+     */
+    @Test
+    public void testFindClosestRuin_AddsNewTowersToMemory() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create ruins - one occupied by allied tower (not yet in memory)
+        MapLocation occupiedRuin = new MapLocation(12, 10);
+        
+        // Mock senseNearbyRuins to return the occupied ruin
+        MapLocation[] nearbyRuins = {occupiedRuin};
+        when(rc.senseNearbyRuins(-1)).thenReturn(nearbyRuins);
+        
+        // Create empty memory set
+        java.util.Set<MapLocation> knownTowerLocations = new java.util.HashSet<>();
+        
+        // Mock senseRobotAtLocation - occupied ruin has allied tower
+        RobotInfo alliedTower = createMockRobotInfo(occupiedRuin, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        when(alliedTower.getTeam()).thenReturn(Team.A);
+        when(rc.senseRobotAtLocation(occupiedRuin)).thenReturn(alliedTower);
+        
+        // Mock senseNearbyMapInfos() for fallback path (returns empty since ruins already found via senseNearbyRuins)
+        when(rc.senseNearbyMapInfos()).thenReturn(new MapInfo[0]);
+        
+        // Call the method
+        MapLocation result = SoldierFunctions.findClosestRuin(rc, knownTowerLocations);
+        
+        // Verify it returns null (no free ruins)
+        assertNull("Should return null when all ruins are occupied", result);
+        // Verify the tower was added to memory
+        assertTrue("Should have added tower to memory", knownTowerLocations.contains(occupiedRuin));
+        assertEquals("Memory should contain 1 tower", 1, knownTowerLocations.size());
+    }
+
+    /**
+     * Test: attackNearestEnemy_ExploresWhenNoEnemies
+     * Verifies that attackNearestEnemy moves randomly when no enemies are found.
+     */
+    @Test
+    public void testAttackNearestEnemy_ExploresWhenNoEnemies() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // No enemies nearby
+        RobotInfo[] enemies = new RobotInfo[0];
+        when(rc.senseNearbyRobots(-1, Team.A.opponent())).thenReturn(enemies);
+        
+        // Mock movement ready
+        when(rc.isMovementReady()).thenReturn(true);
+        when(rc.canMove(any(Direction.class))).thenReturn(true);
+        
+        // Create directions array
+        Direction[] directions = {
+            Direction.NORTH, Direction.NORTHEAST, Direction.EAST, Direction.SOUTHEAST,
+            Direction.SOUTH, Direction.SOUTHWEST, Direction.WEST, Direction.NORTHWEST
+        };
+        
+        // Call the method
+        SoldierFunctions.attackNearestEnemy(rc, directions);
+        
+        // Verify it tried to sense enemies
+        verify(rc, times(1)).senseNearbyRobots(-1, Team.A.opponent());
+        // Verify it checked if movement is ready
+        verify(rc, atLeastOnce()).isMovementReady();
+        // Verify it attempted to move (exploration)
+        verify(rc, atLeastOnce()).canMove(any(Direction.class));
+        verify(rc, times(1)).move(any(Direction.class));
+    }
+
+    /**
+     * Test: attackNearestEnemy_MovesTowardEnemyWhenOutOfRange
+     * Verifies that attackNearestEnemy moves toward an enemy when found but out of attack range.
+     */
+    @Test
+    public void testAttackNearestEnemy_MovesTowardEnemyWhenOutOfRange() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        MapLocation enemyLoc = new MapLocation(15, 15);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create mock enemy
+        RobotInfo enemy = createMockRobotInfo(enemyLoc, UnitType.SOLDIER, Team.B);
+        when(enemy.getLocation()).thenReturn(enemyLoc);
+        RobotInfo[] enemies = {enemy};
+        when(rc.senseNearbyRobots(-1, Team.A.opponent())).thenReturn(enemies);
+        
+        // Enemy is out of attack range
+        when(rc.canAttack(enemyLoc)).thenReturn(false);
+        
+        // Movement is ready
+        when(rc.isMovementReady()).thenReturn(true);
+        Direction dirToEnemy = soldierLoc.directionTo(enemyLoc);
+        when(rc.canMove(dirToEnemy)).thenReturn(true);
+        
+        // Create directions array
+        Direction[] directions = {
+            Direction.NORTH, Direction.NORTHEAST, Direction.EAST, Direction.SOUTHEAST,
+            Direction.SOUTH, Direction.SOUTHWEST, Direction.WEST, Direction.NORTHWEST
+        };
+        
+        // Call the method
+        SoldierFunctions.attackNearestEnemy(rc, directions);
+        
+        // Verify it sensed enemies
+        verify(rc, times(1)).senseNearbyRobots(-1, Team.A.opponent());
+        // Verify it checked if it can attack
+        verify(rc, times(1)).canAttack(enemyLoc);
+        // Verify it moved toward the enemy
+        verify(rc, times(1)).isMovementReady();
+        verify(rc, times(1)).canMove(dirToEnemy);
+        verify(rc, times(1)).move(dirToEnemy);
+    }
+
+    /**
+     * Test: attackNearestEnemy_AttacksWhenEnemyInRange
+     * Verifies that attackNearestEnemy attacks when an enemy is in attack range.
+     */
+    @Test
+    public void testAttackNearestEnemy_AttacksWhenEnemyInRange() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        MapLocation soldierLoc = new MapLocation(10, 10);
+        MapLocation enemyLoc = new MapLocation(11, 10);
+        when(rc.getLocation()).thenReturn(soldierLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create mock enemy
+        RobotInfo enemy = createMockRobotInfo(enemyLoc, UnitType.SOLDIER, Team.B);
+        when(enemy.getLocation()).thenReturn(enemyLoc);
+        RobotInfo[] enemies = {enemy};
+        when(rc.senseNearbyRobots(-1, Team.A.opponent())).thenReturn(enemies);
+        
+        // Enemy is in attack range
+        when(rc.canAttack(enemyLoc)).thenReturn(true);
+        
+        // Create directions array
+        Direction[] directions = {
+            Direction.NORTH, Direction.NORTHEAST, Direction.EAST, Direction.SOUTHEAST,
+            Direction.SOUTH, Direction.SOUTHWEST, Direction.WEST, Direction.NORTHWEST
+        };
+        
+        // Call the method
+        SoldierFunctions.attackNearestEnemy(rc, directions);
+        
+        // Verify it sensed enemies
+        verify(rc, times(1)).senseNearbyRobots(-1, Team.A.opponent());
+        // Verify it checked if it can attack
+        verify(rc, times(1)).canAttack(enemyLoc);
+        // Verify it attacked
+        verify(rc, times(1)).attack(enemyLoc);
+        // Verify it did not move (enemy in range)
+        verify(rc, never()).move(any(Direction.class));
+    }
+
+    /**
+     * Test: attackNearestEnemy_HandlesBlockedMovement
+     * Verifies that attackNearestEnemy tries alternative directions when random exploration is blocked.
+     */
+    @Test
+    public void testAttackNearestEnemy_HandlesBlockedMovement() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // No enemies nearby
+        RobotInfo[] enemies = new RobotInfo[0];
+        when(rc.senseNearbyRobots(-1, Team.A.opponent())).thenReturn(enemies);
+        
+        // Movement is ready
+        when(rc.isMovementReady()).thenReturn(true);
+        
+        // First direction is blocked, but second works
+        Direction[] directions = {
+            Direction.NORTH, Direction.NORTHEAST, Direction.EAST, Direction.SOUTHEAST,
+            Direction.SOUTH, Direction.SOUTHWEST, Direction.WEST, Direction.NORTHWEST
+        };
+        when(rc.canMove(Direction.NORTH)).thenReturn(false);
+        when(rc.canMove(Direction.NORTHEAST)).thenReturn(true);
+        
+        // Call the method
+        SoldierFunctions.attackNearestEnemy(rc, directions);
+        
+        // Verify it tried multiple directions
+        verify(rc, atLeastOnce()).canMove(any(Direction.class));
+        // Verify it eventually moved
+        verify(rc, times(1)).move(any(Direction.class));
+    }
 }
 
