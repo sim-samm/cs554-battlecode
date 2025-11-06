@@ -333,17 +333,33 @@ public class SoldierFunctions {
         // Only complete tower if chips >= 1000
         if (chips >= 1000) {
             // Check if we can complete the tower pattern
-            if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) {
+            if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) { // try to build a paint tower
                 rc.completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
                 rc.setTimelineMarker("Tower built", 0, 255, 0);
-                System.out.println("Built a tower at " + targetLoc + "!");
+                System.out.println("Built a paint tower at " + targetLoc + "!");
                 
                 // Broadcast "Save Chips" signal if needed
                 broadcastSaveChipsSignal(rc);
+            } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)) { // try to build a money tower
+                rc.completeTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
+                rc.setTimelineMarker("Tower built", 0, 255, 255);
+                System.out.println("Built a money tower at " + targetLoc + "!");
+                
+                // Broadcast "Save Chips" signal if needed
+                broadcastSaveChipsSignal(rc);
+            } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc)) { // try to build a defense tower
+                rc.completeTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc);
+                rc.setTimelineMarker("Tower built", 255, 255, 0);
+                System.out.println("Built a defense tower at " + targetLoc + "!");
+                
+                // Broadcast "Save Chips" signal if needed
+                broadcastSaveChipsSignal(rc);
+            
             } else {
                 // Can't complete tower yet (e.g., action not ready)
                 System.out.println("Painting complete, chips >= 1000, but cannot complete tower pattern yet");
             }
+        
         } else {
             // Painting complete but chips < 1000 - continue monitoring
             System.out.println("Painting complete, but chips (" + chips + ") < 1000. Continuing to monitor...");
