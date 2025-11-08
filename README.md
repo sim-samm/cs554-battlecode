@@ -23,15 +23,10 @@ cs554-battlecode/
 ├── java/                              # Core Java project
 │   │
 │   ├── src/                           # Source code for all bots
-│   │   ├── examplefuncsplayer/        # Example functional bot
-│   │   ├── funcsplasher/              # Splash damage strategy bot
-│   │   ├── mopperplayer/              # Mopper control strategy bot
 │   │   └── robotplayer/               # Shared logic (functions, utilities)
 │   │
 │   ├── test/                          # Unit tests for each bot
-│   │   ├── funcsplasher/
-│   │   ├── mopperplayer/
-│   │   └── robotplayer/
+│   │   └── robotplayer/               # Tests for each robot and each tower
 │   │
 │   ├── client/                        # Battlecode Client app bundles
 │   │   ├── Battlecode Client.app/
