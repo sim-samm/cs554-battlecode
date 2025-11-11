@@ -1968,12 +1968,12 @@ public class SoldierFunctionsTest {
     // =====================================================================================================
 
     /**
-     * Test: getTowerBuildingPriority_ReturnsMoney_WhenNoTowersExist
-     * Verifies that getTowerBuildingPriority returns Money tower when no towers exist (early game tie-breaker).
-     * With the new alternating logic, when moneyTowers == paintTowers == 0, totalTowers = 0, and 0 % 2 == 0 returns Money.
+     * Test: getTowerBuildingPriority_ReturnsPaint_WhenNoTowersExist
+     * Verifies that getTowerBuildingPriority returns Paint tower when no towers exist (early game tie-breaker).
+     * With the new logic to prevent Money bias, when moneyTowers == paintTowers == 0, we favor Paint Tower.
      */
     @Test
-    public void testGetTowerBuildingPriority_ReturnsMoney_WhenNoTowersExist() throws GameActionException {
+    public void testGetTowerBuildingPriority_ReturnsPaint_WhenNoTowersExist() throws GameActionException {
         RobotController rc = mock(RobotController.class);
         when(rc.getTeam()).thenReturn(Team.A);
         
@@ -1988,10 +1988,10 @@ public class SoldierFunctionsTest {
         // Call the method
         UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc, ruinLoc);
         
-        // Verify it returns Money tower (early game: moneyTowers == paintTowers == 0, totalTowers = 0, 0 % 2 == 0 → Money)
+        // Verify it returns Paint tower (early game: moneyTowers == paintTowers == 0, favor Paint to prevent Money bias)
         // Note: With global counts reset to -1, the logic uses local counts (0), so this should work correctly
-        assertEquals("Should return Money tower when no towers exist (alternating tie-breaker: even → Money)", 
-                    UnitType.LEVEL_ONE_MONEY_TOWER, priority);
+        assertEquals("Should return Paint tower when no towers exist (favor Paint when equal to prevent Money bias)", 
+                    UnitType.LEVEL_ONE_PAINT_TOWER, priority);
     }
 
     /**
@@ -2022,12 +2022,12 @@ public class SoldierFunctionsTest {
     }
 
     /**
-     * Test: getTowerBuildingPriority_EarlyGame_AlternatesWhenEqual
+     * Test: getTowerBuildingPriority_EarlyGame_FavorsPaintWhenEqual
      * Verifies that in early game (totalTowers < 4), when moneyTowers == paintTowers,
-     * the logic alternates based on totalTowers % 2 to ensure balanced growth.
+     * the logic favors Paint Tower to prevent Money bias and ensure balanced economic foundation.
      */
     @Test
-    public void testGetTowerBuildingPriority_EarlyGame_AlternatesWhenEqual() throws GameActionException {
+    public void testGetTowerBuildingPriority_EarlyGame_FavorsPaintWhenEqual() throws GameActionException {
         RobotController rc = mock(RobotController.class);
         when(rc.getTeam()).thenReturn(Team.A);
         
@@ -2045,10 +2045,10 @@ public class SoldierFunctionsTest {
         // Call the method
         UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc, ruinLoc);
         
-        // Verify it returns Money tower (early game: moneyTowers == paintTowers == 1, totalTowers = 2, 2 % 2 == 0 → Money)
-        // This tests the alternating tie-breaker that counteracts Paint bias
-        assertEquals("Should return Money tower in early game when moneyTowers == paintTowers and totalTowers is even", 
-                    UnitType.LEVEL_ONE_MONEY_TOWER, priority);
+        // Verify it returns Paint tower (early game: moneyTowers == paintTowers == 1, favor Paint to prevent Money bias)
+        // This tests the tie-breaker that prevents Money Tower dominance when counts are equal
+        assertEquals("Should return Paint tower in early game when moneyTowers == paintTowers (favor Paint to prevent Money bias)", 
+                    UnitType.LEVEL_ONE_PAINT_TOWER, priority);
     }
 
     /**

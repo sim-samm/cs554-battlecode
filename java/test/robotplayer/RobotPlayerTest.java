@@ -1165,11 +1165,18 @@ public class RobotPlayerTest {
     /**
      * Test: runTower_BroadcastsCounts_OnlyWhenSignificant
      * Verifies that counts are only broadcast when they represent significant updates.
+     * Note: Broadcasts also occur on round 0 or when counts match initial state (1, 1, 0),
+     * but this test verifies that broadcasts don't happen when counts haven't increased
+     * and we're past round 0 with non-initial counts.
      */
     @Test
     public void testRunTower_BroadcastsCounts_OnlyWhenSignificant() throws GameActionException {
         // Reset static variables
         RobotPlayer.globalSplasherCount = 5; // Set initial count to 5
+        // Set tower counts to non-initial values to avoid triggering initial state broadcast
+        RobotPlayer.globalMoneyTowerCount = 2; // Not initial (initial is 1)
+        RobotPlayer.globalPaintTowerCount = 2; // Not initial (initial is 1)
+        RobotPlayer.globalDefenseTowerCount = 1; // Not initial (initial is 0)
         RobotPlayer.globalSpawnCounter = -1;
         RobotPlayer.spawnIndex = 0;
         RobotPlayer.turnCount = 0;
@@ -1192,6 +1199,9 @@ public class RobotPlayerTest {
         
         // Local count is 3, global count is 5, so aggregated count is 5 (max of 3 and 5)
         // Since aggregated count (5) is not > global count (5), should not broadcast globally
+        // For towers: local counts will be 0 (no towers nearby), global counts are 2, 2, 1
+        // Aggregated counts will be max(0, 2) = 2, max(0, 2) = 2, max(0, 1) = 1
+        // Since aggregated (2, 2, 1) is not > global (2, 2, 1) and round is not 0, should not broadcast
         RobotInfo splasher1 = createMockRobotInfo(new MapLocation(11, 10), UnitType.SPLASHER, Team.A);
         RobotInfo splasher2 = createMockRobotInfo(new MapLocation(12, 10), UnitType.SPLASHER, Team.A);
         RobotInfo splasher3 = createMockRobotInfo(new MapLocation(13, 10), UnitType.SPLASHER, Team.A);
@@ -1204,11 +1214,14 @@ public class RobotPlayerTest {
         // Call runTower
         RobotPlayer.runTower(rc);
         
-        // Verify broadcastMessage was NOT called (aggregated count not higher than global)
+        // Verify broadcastMessage was NOT called (aggregated count not higher than global, and not round 0)
         verify(rc, never()).broadcastMessage(anyInt());
         
-        // Reset static variable
+        // Reset static variables
         RobotPlayer.globalSplasherCount = -1;
+        RobotPlayer.globalMoneyTowerCount = 1; // Reset to initial state
+        RobotPlayer.globalPaintTowerCount = 1; // Reset to initial state
+        RobotPlayer.globalDefenseTowerCount = 0; // Reset to initial state
     }
 
     // =====================================================================================================

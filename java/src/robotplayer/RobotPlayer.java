@@ -72,28 +72,38 @@ public class RobotPlayer {
      * Messages with values 6000-6999 contain Money Tower count updates.
      * Each robot maintains its own estimate based on received messages.
      * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
+     * Initialized to 1 to reflect the starting Money Tower (Level 2) that each team begins with.
      */
-    static int globalMoneyTowerCount = -1;
+    static int globalMoneyTowerCount = 1;
 
     /**
      * Best estimate of global Paint Tower count from messages.
      * Messages with values 7000-7999 contain Paint Tower count updates.
      * Each robot maintains its own estimate based on received messages.
      * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
+     * Initialized to 1 to reflect the starting Paint Tower (Level 2) that each team begins with.
      */
-    static int globalPaintTowerCount = -1;
+    static int globalPaintTowerCount = 1;
 
     /**
      * Best estimate of global Defense Tower count from messages.
      * Messages with values 8000-8999 contain Defense Tower count updates.
      * Each robot maintains its own estimate based on received messages.
      * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
+     * Initialized to 0 as teams start with no Defense Towers.
      */
-    static int globalDefenseTowerCount = -1;
+    static int globalDefenseTowerCount = 0;
+
+    /**
+     * Flag to track if this tower has already broadcasted its type count.
+     * Used to ensure newly built towers broadcast their type count on first turn.
+     * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
+     */
+    static boolean hasBroadcastedTowerType = false;
 
     /**
      * Get the current global Money Tower count.
-     * @return Best estimate of global Money Tower count (-1 if unknown)
+     * @return Best estimate of global Money Tower count (defaults to 1, reflecting starting state)
      */
     public static int getGlobalMoneyTowerCount() {
         return globalMoneyTowerCount;
@@ -101,7 +111,7 @@ public class RobotPlayer {
 
     /**
      * Get the current global Paint Tower count.
-     * @return Best estimate of global Paint Tower count (-1 if unknown)
+     * @return Best estimate of global Paint Tower count (defaults to 1, reflecting starting state)
      */
     public static int getGlobalPaintTowerCount() {
         return globalPaintTowerCount;
@@ -109,7 +119,7 @@ public class RobotPlayer {
 
     /**
      * Get the current global Defense Tower count.
-     * @return Best estimate of global Defense Tower count (-1 if unknown)
+     * @return Best estimate of global Defense Tower count (defaults to 0, reflecting starting state)
      */
     public static int getGlobalDefenseTowerCount() {
         return globalDefenseTowerCount;
@@ -529,6 +539,49 @@ public class RobotPlayer {
         MapLocation towerLoc = rc.getLocation();
         int roundNum = rc.getRoundNum();
         
+        // New Tower Self-Broadcast: If this is a newly built tower (Level 1) and we haven't broadcasted yet,
+        // broadcast our type count immediately to propagate the update to all towers
+        // This ensures newly built towers immediately inform all other towers of their existence
+        if (!hasBroadcastedTowerType) {
+            UnitType towerType = rc.getType();
+            int towerCountMessageValue = -1;
+            boolean isNewTower = false;
+            
+            // Check if this is a Level 1 tower (newly built, not starting tower)
+            if (towerType == UnitType.LEVEL_ONE_MONEY_TOWER) {
+                isNewTower = true;
+                // Get current count and add 1 for broadcast (this tower is now part of the count)
+                // Use max to ensure we don't go below 1 (starting state)
+                int currentMoneyCount = Math.max(globalMoneyTowerCount, 1);
+                towerCountMessageValue = 6000 + (currentMoneyCount + 1);
+            } else if (towerType == UnitType.LEVEL_ONE_PAINT_TOWER) {
+                isNewTower = true;
+                // Get current count and add 1 for broadcast (this tower is now part of the count)
+                // Use max to ensure we don't go below 1 (starting state)
+                int currentPaintCount = Math.max(globalPaintTowerCount, 1);
+                towerCountMessageValue = 7000 + (currentPaintCount + 1);
+            } else if (towerType == UnitType.LEVEL_ONE_DEFENSE_TOWER) {
+                isNewTower = true;
+                // Get current count and add 1 for broadcast (this tower is now part of the count)
+                int currentDefenseCount = Math.max(globalDefenseTowerCount, 0);
+                towerCountMessageValue = 8000 + (currentDefenseCount + 1);
+            }
+            
+            // Broadcast if this is a newly built tower
+            if (isNewTower && towerCountMessageValue >= 6000 && towerCountMessageValue < 9000) {
+                try {
+                    rc.broadcastMessage(towerCountMessageValue);
+                    hasBroadcastedTowerType = true;
+                    System.out.println("[TOWER_SELF_BROADCAST] Tower #" + towerID + " (newly built " + towerType + ") broadcasted type count update (value: " + towerCountMessageValue + ") at round " + roundNum);
+                } catch (Exception e) {
+                    System.out.println("[TOWER_SELF_BROADCAST] Tower #" + towerID + " failed to broadcast type count: " + e.getMessage());
+                }
+            } else {
+                // Not a newly built tower (Level 2 or 3 starting tower) - mark as broadcasted to skip check
+                hasBroadcastedTowerType = true;
+            }
+        }
+        
         int maxCounterFromMessages = -1;
         for (Message m : messages) {
             // Messages with values 0-999 are global spawn counter updates
@@ -721,14 +774,23 @@ public class RobotPlayer {
             // Broadcast Money Tower count
             try {
                 RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
-                for (RobotInfo tower : nearbyTowers) {
-                    if (rc.canSendMessage(tower.location, moneyTowerMessageValue)) {
-                        rc.sendMessage(tower.location, moneyTowerMessageValue);
+                if (nearbyTowers != null) {
+                    for (RobotInfo tower : nearbyTowers) {
+                        if (tower != null && tower.location != null && rc.canSendMessage(tower.location, moneyTowerMessageValue)) {
+                            rc.sendMessage(tower.location, moneyTowerMessageValue);
+                        }
                     }
                 }
-                if (aggregatedMoneyCount > (globalMoneyTowerCount >= 0 ? globalMoneyTowerCount : 0)) {
-                    rc.broadcastMessage(moneyTowerMessageValue);
-                    System.out.println("[TOWER_COUNT] Tower #" + towerID + " broadcasted Money Tower count: " + aggregatedMoneyCount + " (local: " + localMoneyTowerCount + ") at round " + roundNum);
+                // Validate message value before broadcasting
+                // Always broadcast on round 0 or when counts match initial state, or when counts increase
+                if (moneyTowerMessageValue >= 6000 && moneyTowerMessageValue < 7000) {
+                    boolean shouldBroadcast = (roundNum == 0) || 
+                                            (aggregatedMoneyCount == 1 && globalMoneyTowerCount == 1) ||
+                                            (aggregatedMoneyCount > (globalMoneyTowerCount >= 0 ? globalMoneyTowerCount : 0));
+                    if (shouldBroadcast) {
+                        rc.broadcastMessage(moneyTowerMessageValue);
+                        System.out.println("[TOWER_COUNT] Tower #" + towerID + " broadcasted Money Tower count: " + aggregatedMoneyCount + " (local: " + localMoneyTowerCount + ") at round " + roundNum);
+                    }
                 }
             } catch (Exception e) {
                 System.out.println("[TOWER_COUNT] Tower #" + towerID + " failed to broadcast Money Tower count: " + e.getMessage());
@@ -737,14 +799,23 @@ public class RobotPlayer {
             // Broadcast Paint Tower count
             try {
                 RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
-                for (RobotInfo tower : nearbyTowers) {
-                    if (rc.canSendMessage(tower.location, paintTowerMessageValue)) {
-                        rc.sendMessage(tower.location, paintTowerMessageValue);
+                if (nearbyTowers != null) {
+                    for (RobotInfo tower : nearbyTowers) {
+                        if (tower != null && tower.location != null && rc.canSendMessage(tower.location, paintTowerMessageValue)) {
+                            rc.sendMessage(tower.location, paintTowerMessageValue);
+                        }
                     }
                 }
-                if (aggregatedPaintCount > (globalPaintTowerCount >= 0 ? globalPaintTowerCount : 0)) {
-                    rc.broadcastMessage(paintTowerMessageValue);
-                    System.out.println("[TOWER_COUNT] Tower #" + towerID + " broadcasted Paint Tower count: " + aggregatedPaintCount + " (local: " + localPaintTowerCount + ") at round " + roundNum);
+                // Validate message value before broadcasting
+                // Always broadcast on round 0 or when counts match initial state, or when counts increase
+                if (paintTowerMessageValue >= 7000 && paintTowerMessageValue < 8000) {
+                    boolean shouldBroadcast = (roundNum == 0) || 
+                                            (aggregatedPaintCount == 1 && globalPaintTowerCount == 1) ||
+                                            (aggregatedPaintCount > (globalPaintTowerCount >= 0 ? globalPaintTowerCount : 0));
+                    if (shouldBroadcast) {
+                        rc.broadcastMessage(paintTowerMessageValue);
+                        System.out.println("[TOWER_COUNT] Tower #" + towerID + " broadcasted Paint Tower count: " + aggregatedPaintCount + " (local: " + localPaintTowerCount + ") at round " + roundNum);
+                    }
                 }
             } catch (Exception e) {
                 System.out.println("[TOWER_COUNT] Tower #" + towerID + " failed to broadcast Paint Tower count: " + e.getMessage());
@@ -753,14 +824,23 @@ public class RobotPlayer {
             // Broadcast Defense Tower count
             try {
                 RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
-                for (RobotInfo tower : nearbyTowers) {
-                    if (rc.canSendMessage(tower.location, defenseTowerMessageValue)) {
-                        rc.sendMessage(tower.location, defenseTowerMessageValue);
+                if (nearbyTowers != null) {
+                    for (RobotInfo tower : nearbyTowers) {
+                        if (tower != null && tower.location != null && rc.canSendMessage(tower.location, defenseTowerMessageValue)) {
+                            rc.sendMessage(tower.location, defenseTowerMessageValue);
+                        }
                     }
                 }
-                if (aggregatedDefenseCount > (globalDefenseTowerCount >= 0 ? globalDefenseTowerCount : 0)) {
-                    rc.broadcastMessage(defenseTowerMessageValue);
-                    System.out.println("[TOWER_COUNT] Tower #" + towerID + " broadcasted Defense Tower count: " + aggregatedDefenseCount + " (local: " + localDefenseTowerCount + ") at round " + roundNum);
+                // Validate message value before broadcasting
+                // Always broadcast on round 0 or when counts match initial state, or when counts increase
+                if (defenseTowerMessageValue >= 8000 && defenseTowerMessageValue < 9000) {
+                    boolean shouldBroadcast = (roundNum == 0) || 
+                                            (aggregatedDefenseCount == 0 && globalDefenseTowerCount == 0) ||
+                                            (aggregatedDefenseCount > (globalDefenseTowerCount >= 0 ? globalDefenseTowerCount : 0));
+                    if (shouldBroadcast) {
+                        rc.broadcastMessage(defenseTowerMessageValue);
+                        System.out.println("[TOWER_COUNT] Tower #" + towerID + " broadcasted Defense Tower count: " + aggregatedDefenseCount + " (local: " + localDefenseTowerCount + ") at round " + roundNum);
+                    }
                 }
             } catch (Exception e) {
                 System.out.println("[TOWER_COUNT] Tower #" + towerID + " failed to broadcast Defense Tower count: " + e.getMessage());

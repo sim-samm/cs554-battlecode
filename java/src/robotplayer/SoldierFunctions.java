@@ -527,6 +527,99 @@ public class SoldierFunctions {
         }
     }
 
+    /** New Soldier Function 6.5: broadcastTowerCountUpdate
+     * Sends a tower count update message to all nearby towers when a tower is built.
+     * Message values: 6000-6999 for Money Towers, 7000-7999 for Paint Towers, 8000-8999 for Defense Towers.
+     * Towers will receive these messages and update their global count estimates, then rebroadcast to all towers.
+     * 
+     * Note: Soldiers cannot use broadcastMessage() - only towers can.
+     * This function uses sendMessage() to send count updates to each nearby tower,
+     * which will then rebroadcast it using broadcastMessage() to propagate to all towers.
+     * 
+     * @param rc The RobotController instance
+     * @param messageValue The message value encoding the tower count (6000-8999 range)
+     */
+    public static void broadcastTowerCountUpdate(RobotController rc, int messageValue) throws GameActionException {
+        // Find all nearby towers and send the count update message to each
+        RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
+        // Handle null case (e.g., in tests where senseNearbyRobots is not mocked)
+        if (nearbyRobots == null) {
+            return;
+        }
+        
+        int messagesSent = 0;
+        int soldierID = rc.getID();
+        MapLocation soldierLoc = rc.getLocation();
+        
+        // Determine tower type from message value for logging
+        String towerType = "UNKNOWN";
+        if (messageValue >= 6000 && messageValue < 7000) {
+            towerType = "MONEY";
+        } else if (messageValue >= 7000 && messageValue < 8000) {
+            towerType = "PAINT";
+        } else if (messageValue >= 8000 && messageValue < 9000) {
+            towerType = "DEFENSE";
+        }
+        
+        for (RobotInfo robot : nearbyRobots) {
+            UnitType type = robot.type;
+            
+            // Check if this is a tower type (Paint, Money, or Defense towers at all levels)
+            boolean isTower = type == UnitType.LEVEL_ONE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                            type == UnitType.LEVEL_THREE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_ONE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_TWO_MONEY_TOWER ||
+                            type == UnitType.LEVEL_THREE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_ONE_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_TWO_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_THREE_DEFENSE_TOWER;
+            
+            if (isTower) {
+                MapLocation towerLoc = robot.location;
+                int towerID = robot.getID();
+                if (rc.canSendMessage(towerLoc, messageValue)) {
+                    int bytecodeBefore = Clock.getBytecodeNum();
+                    rc.sendMessage(towerLoc, messageValue);
+                    int bytecodeAfter = Clock.getBytecodeNum();
+                    int bytecodeUsed = bytecodeAfter - bytecodeBefore;
+                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                    System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " at " + soldierLoc + " sent " + towerType + " Tower count update (value: " + messageValue + ") to Tower #" + towerID + " at " + towerLoc + " - Bytecode: " + bytecodeAfter + "/" + bytecodeLimit + " (used: " + bytecodeUsed + ")");
+                    messagesSent++;
+                } else {
+                    int bytecodeAtCheck = Clock.getBytecodeNum();
+                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                    System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " at " + soldierLoc + " cannot send " + towerType + " Tower count update (value: " + messageValue + ") to Tower #" + towerID + " at " + towerLoc + " (canSendMessage=false) - Bytecode: " + bytecodeAtCheck + "/" + bytecodeLimit);
+                }
+            }
+        }
+        
+        int totalTowersFound = 0;
+        for (RobotInfo robot : nearbyRobots) {
+            UnitType type = robot.type;
+            boolean isTower = type == UnitType.LEVEL_ONE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_TWO_PAINT_TOWER ||
+                            type == UnitType.LEVEL_THREE_PAINT_TOWER ||
+                            type == UnitType.LEVEL_ONE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_TWO_MONEY_TOWER ||
+                            type == UnitType.LEVEL_THREE_MONEY_TOWER ||
+                            type == UnitType.LEVEL_ONE_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_TWO_DEFENSE_TOWER ||
+                            type == UnitType.LEVEL_THREE_DEFENSE_TOWER;
+            if (isTower) totalTowersFound++;
+        }
+        
+        if (messagesSent > 0) {
+            System.out.println("[TOWER_COUNT_UPDATE] Soldier at " + soldierLoc + " sent " + towerType + " Tower count update to " + messagesSent + "/" + totalTowersFound + " tower(s)");
+        } else {
+            if (totalTowersFound == 0) {
+                System.out.println("[TOWER_COUNT_UPDATE] Soldier at " + soldierLoc + " found NO towers nearby to send " + towerType + " Tower count update");
+            } else {
+                System.out.println("[TOWER_COUNT_UPDATE] Soldier at " + soldierLoc + " found " + totalTowersFound + " tower(s) but could not send " + towerType + " Tower count update to any");
+            }
+        }
+    }
+
     /** New Soldier Function 7: isPaintingComplete
      * Checks if all pattern tiles have paint matching their marks.
      * Returns true only if all marked tiles (non-EMPTY marks) have matching paint.
@@ -647,7 +740,7 @@ public class SoldierFunctions {
     /** New Soldier Function 10: getTowerBuildingPriority
      * Determines the next tower type to build based on sophisticated strategic priority:
      * Priority 0 (Highest): Defense Tower when enemies are nearby (>= 2 enemies within radius squared 20)
-     * Priority 1: Early game logic (totalTowers < 4) - prioritize Money/Paint for rapid economic growth with alternating tie-breaker (even → Money, odd → Paint)
+     * Priority 1: Early game logic (totalTowers < 4) - check for enemies first, then prioritize Money/Paint for rapid economic growth with alternating tie-breaker (even → Money, odd → Paint)
      * Priority 2: Defense Tower percentage check - ensure at least 20% are Defense Towers using ceiling function (runs before ratio checks for proactive defense)
      * Priority 3: Resource balance with ratios (1.5x threshold) - address critical resource imbalances
      * Priority 4: Default alternation - alternate Money/Paint when resources are balanced (even → Money, odd → Paint)
@@ -679,12 +772,14 @@ public class SoldierFunctions {
         
         // Use global counts when available (from message-based tracking), otherwise use local counts
         // This ensures soldiers have accurate global tower counts for proper ratio balancing
+        // Global counts are initialized to starting state (Money=1, Paint=1, Defense=0) and updated via messages
         int globalMoneyTowers = RobotPlayer.getGlobalMoneyTowerCount();
         int globalPaintTowers = RobotPlayer.getGlobalPaintTowerCount();
         int globalDefenseTowers = RobotPlayer.getGlobalDefenseTowerCount();
         
         // Use maximum of global and local counts to ensure we don't underestimate
         // Global counts are more accurate for coordination, but local counts ensure we see nearby towers
+        // Global counts are initialized to >= 0, but defensive check handles edge cases
         int moneyTowers = Math.max(localMoneyTowers, globalMoneyTowers >= 0 ? globalMoneyTowers : 0);
         int paintTowers = Math.max(localPaintTowers, globalPaintTowers >= 0 ? globalPaintTowers : 0);
         int defenseTowers = Math.max(localDefenseTowers, globalDefenseTowers >= 0 ? globalDefenseTowers : 0);
@@ -692,10 +787,17 @@ public class SoldierFunctions {
         int totalTowers = moneyTowers + paintTowers + defenseTowers;
         
         // Priority 1: Early game logic (replaces zero checks)
-        // In early game (totalTowers < 4), prioritize rapid economic growth
-        // FIXED: Use alternating tie-breaker when moneyTowers == paintTowers (even → Money, odd → Paint)
-        // This counteracts observed Paint bias and ensures balanced economic growth from the start
+        // In early game (totalTowers < 4), check for enemies FIRST before falling back to economic growth
+        // This allows defense towers to be built when enemies are present, even in early game
+        // Account for starting 2 towers, so threshold of 4 means "2 new towers built"
         if (totalTowers < EARLY_GAME_LIMIT) {
+            // Check for any enemies near the ruin - if present, prioritize defense even in early game
+            // This overrides the economic-only logic when there's an immediate threat
+            if (enemiesNearRuin >= 1) {
+                return UnitType.LEVEL_ONE_DEFENSE_TOWER;
+            }
+            
+            // No immediate threat - proceed with economic growth logic
             if (moneyTowers < paintTowers) {
                 // Money is behind - build Money Tower
                 return UnitType.LEVEL_ONE_MONEY_TOWER;
@@ -703,14 +805,9 @@ public class SoldierFunctions {
                 // Paint is behind - build Paint Tower
                 return UnitType.LEVEL_ONE_PAINT_TOWER;
             } else {
-                // Tie: Alternate based on totalTowers to ensure balanced growth
-                // Even totalTowers → Money Tower (to counteract observed Paint bias)
-                // Odd totalTowers → Paint Tower
-                if (totalTowers % 2 == 0) {
-                    return UnitType.LEVEL_ONE_MONEY_TOWER;
-                } else {
-                    return UnitType.LEVEL_ONE_PAINT_TOWER;
-                }
+                // Tie: Favor Paint Tower when counts are equal to prevent Money bias
+                // This ensures balanced economic foundation (aiming for 1:1 or 5:3 ratio)
+                return UnitType.LEVEL_ONE_PAINT_TOWER;
             }
         }
         
@@ -739,12 +836,14 @@ public class SoldierFunctions {
         
         // Priority 4: Default alternation (only when ratios are balanced)
         // When resources are balanced and Defense percentage is met,
-        // alternate between Money and Paint based on totalTowers % 2
+        // favor Paint Tower when counts are equal to prevent Money bias
         // This serves as the ultimate tie-breaker when all specific needs are satisfied
-        if (totalTowers % 2 == 0) {
-            return UnitType.LEVEL_ONE_MONEY_TOWER; // Even: Money Tower
+        if (moneyTowers == paintTowers) {
+            return UnitType.LEVEL_ONE_PAINT_TOWER; // Favor Paint when equal
+        } else if (moneyTowers < paintTowers) {
+            return UnitType.LEVEL_ONE_MONEY_TOWER; // Money is behind
         } else {
-            return UnitType.LEVEL_ONE_PAINT_TOWER; // Odd: Paint Tower
+            return UnitType.LEVEL_ONE_PAINT_TOWER; // Paint is behind
         }
     }
 
@@ -803,21 +902,39 @@ public class SoldierFunctions {
             if (towerBuilt) {
                 // Update global tower counts immediately when a tower is built
                 // This ensures accurate counts for future tower building decisions
+                int towerCountMessageValue = -1;
                 if (priorityTower == UnitType.LEVEL_ONE_MONEY_TOWER || 
                     priorityTower == UnitType.LEVEL_TWO_MONEY_TOWER || 
                     priorityTower == UnitType.LEVEL_THREE_MONEY_TOWER) {
                     int currentMoneyCount = RobotPlayer.getGlobalMoneyTowerCount();
                     RobotPlayer.globalMoneyTowerCount = (currentMoneyCount >= 0 ? currentMoneyCount : 0) + 1;
+                    // Calculate message value: 6000 + updated count
+                    towerCountMessageValue = 6000 + RobotPlayer.getGlobalMoneyTowerCount();
                 } else if (priorityTower == UnitType.LEVEL_ONE_PAINT_TOWER || 
                           priorityTower == UnitType.LEVEL_TWO_PAINT_TOWER || 
                           priorityTower == UnitType.LEVEL_THREE_PAINT_TOWER) {
                     int currentPaintCount = RobotPlayer.getGlobalPaintTowerCount();
                     RobotPlayer.globalPaintTowerCount = (currentPaintCount >= 0 ? currentPaintCount : 0) + 1;
+                    // Calculate message value: 7000 + updated count
+                    towerCountMessageValue = 7000 + RobotPlayer.getGlobalPaintTowerCount();
                 } else if (priorityTower == UnitType.LEVEL_ONE_DEFENSE_TOWER || 
                           priorityTower == UnitType.LEVEL_TWO_DEFENSE_TOWER || 
                           priorityTower == UnitType.LEVEL_THREE_DEFENSE_TOWER) {
                     int currentDefenseCount = RobotPlayer.getGlobalDefenseTowerCount();
                     RobotPlayer.globalDefenseTowerCount = (currentDefenseCount >= 0 ? currentDefenseCount : 0) + 1;
+                    // Calculate message value: 8000 + updated count
+                    towerCountMessageValue = 8000 + RobotPlayer.getGlobalDefenseTowerCount();
+                }
+                
+                // Broadcast tower count update to nearby towers immediately after updating counts
+                // This ensures towers receive the updated count and can rebroadcast to all towers
+                if (towerCountMessageValue >= 6000 && towerCountMessageValue < 9000) {
+                    try {
+                        broadcastTowerCountUpdate(rc, towerCountMessageValue);
+                        System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " broadcasted tower count update (value: " + towerCountMessageValue + ") after building " + priorityTower);
+                    } catch (Exception e) {
+                        System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " failed to broadcast tower count update: " + e.getMessage());
+                    }
                 }
                 
                 // Message Cleanup Logic: Check chip state after completion and send appropriate message
