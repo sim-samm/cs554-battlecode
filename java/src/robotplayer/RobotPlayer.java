@@ -960,9 +960,22 @@ public static void runSoldier(RobotController rc) throws GameActionException {
             targetLoc = null; // Clear target to break out of construction logic
         } else {
             // Mark the pattern we need to draw to build a tower here if we haven't already.
+            // CRITICAL FIX: Determine the strategic tower type BEFORE marking to ensure
+            // the marked pattern matches the completion type. This prevents canCompleteTowerPattern()
+            // from returning false due to type mismatch.
             MapLocation shouldBeMarked = targetLoc.subtract(rc.getLocation().directionTo(targetLoc));
-            if (rc.senseMapInfo(shouldBeMarked).getMark() == PaintType.EMPTY && rc.canMarkTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) {
-                rc.markTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
+            if (rc.senseMapInfo(shouldBeMarked).getMark() == PaintType.EMPTY) {
+                try {
+                    // Use strategic tower building priority to determine which tower type to build
+                    UnitType priorityTowerType = SoldierFunctions.getTowerBuildingPriority(rc, targetLoc);
+                    if (rc.canMarkTowerPattern(priorityTowerType, targetLoc)) {
+                        rc.markTowerPattern(priorityTowerType, targetLoc);
+                        System.out.println("[TOWER_MARKING] Soldier #" + rc.getID() + " marked " + priorityTowerType + " pattern at " + targetLoc);
+                    }
+                } catch (GameActionException e) {
+                    // If we can't determine priority or mark, continue - pattern might be marked by another soldier
+                    System.out.println("[TOWER_MARKING] Soldier #" + rc.getID() + " could not mark pattern at " + targetLoc + ": " + e.getMessage());
+                }
             }
             
             // Check one more time before painting (pattern might have been marked earlier)
