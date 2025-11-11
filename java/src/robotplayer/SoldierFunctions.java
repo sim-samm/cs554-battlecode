@@ -593,16 +593,65 @@ public class SoldierFunctions {
         return count;
     }
 
-    /** New Soldier Function 10: getTowerBuildingPriority
-     * Determines the next tower type to build based on sequential strategy:
-     * Stage 1: Build Money then Paint (or vice versa)
-     * Stage 2: Build first Defense Tower
-     * Stage 3: Cycle Money/Paint maintaining balance
+    /**
+     * Enemy detection radius squared for tower building priority.
+     * Value of 20 represents the standard maximum vision radius for a robot.
+     * Defense Tower attack range is radius squared 16, so 20 ensures detection
+     * just before enemies are fully in range to attack the eventual tower.
+     */
+    private static final int ENEMY_DETECTION_RADIUS_SQUARED = 20;
+
+    /** Helper function: countEnemiesNearRuin
+     * Counts enemy units within a specified radius squared of a ruin location.
+     * Used to determine if Defense Tower priority should be triggered (>= 2 enemies).
      * 
      * @param rc The RobotController instance
+     * @param ruinLoc The ruin location where the tower will be built
+     * @param radiusSquared The detection radius squared (distance threshold)
+     * @return Count of enemy units within radiusSquared distance of ruinLoc
+     */
+    private static int countEnemiesNearRuin(RobotController rc, MapLocation ruinLoc, int radiusSquared) throws GameActionException {
+        // Sense all nearby enemy robots within the maximum sensor range
+        RobotInfo[] nearbyEnemies = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
+        
+        // Handle null case (e.g., in tests where senseNearbyRobots is not mocked)
+        if (nearbyEnemies == null) {
+            return 0;
+        }
+        
+        int enemyCount = 0;
+        for (RobotInfo enemy : nearbyEnemies) {
+            // Check if enemy is within radiusSquared distance of the ruin location
+            int distanceSquared = ruinLoc.distanceSquaredTo(enemy.location);
+            if (distanceSquared <= radiusSquared) {
+                enemyCount++;
+            }
+        }
+        
+        return enemyCount;
+    }
+
+    /** New Soldier Function 10: getTowerBuildingPriority
+     * Determines the next tower type to build based on strategic priority:
+     * Priority 0 (Highest): Defense Tower when enemies are nearby (>= 2 enemies within radius squared 20)
+     * Priority 1: Build Money then Paint (or vice versa) - Stage 1
+     * Priority 2: Build first Defense Tower - Stage 2
+     * Priority 3: Cycle Money/Paint maintaining balance - Stage 3
+     * 
+     * @param rc The RobotController instance
+     * @param ruinLoc The ruin location where the tower will be built (used for enemy proximity check)
      * @return UnitType representing the priority tower to build
      */
-    public static UnitType getTowerBuildingPriority(RobotController rc) throws GameActionException {
+    public static UnitType getTowerBuildingPriority(RobotController rc, MapLocation ruinLoc) throws GameActionException {
+        // Priority 0 (Highest): Check for enemy proximity - Defense Tower priority
+        // If 2 or more enemies are within ENEMY_DETECTION_RADIUS_SQUARED of the ruin location,
+        // prioritize Defense Tower to protect the perimeter
+        int enemiesNearRuin = countEnemiesNearRuin(rc, ruinLoc, ENEMY_DETECTION_RADIUS_SQUARED);
+        if (enemiesNearRuin >= 2) {
+            return UnitType.LEVEL_ONE_DEFENSE_TOWER;
+        }
+        
+        // Economic logic: Count existing towers to determine resource balance
         int moneyTowers = countTowerType(rc, UnitType.LEVEL_ONE_MONEY_TOWER) +
                          countTowerType(rc, UnitType.LEVEL_TWO_MONEY_TOWER) +
                          countTowerType(rc, UnitType.LEVEL_THREE_MONEY_TOWER);
@@ -621,7 +670,9 @@ public class SoldierFunctions {
         if (defenseTowers == 0) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
         
         // Stage 3: Cycle Money/Paint maintaining balance
+        // If paint towers are fewer than money towers, prioritize paint to balance economy
         if (paintTowers < moneyTowers) return UnitType.LEVEL_ONE_PAINT_TOWER;
+        // Otherwise, prioritize money (default when paintTowers >= moneyTowers)
         return UnitType.LEVEL_ONE_MONEY_TOWER;
     }
 
@@ -657,8 +708,8 @@ public class SoldierFunctions {
             // Check if we can complete the tower pattern
             boolean towerBuilt = false;
             
-            // Use sequential tower building strategy: Money → Paint → Defense → cycle
-            UnitType priorityTower = getTowerBuildingPriority(rc);
+            // Use strategic tower building priority: Defense (enemy threat) → Money/Paint (economy balance)
+            UnitType priorityTower = getTowerBuildingPriority(rc, targetLoc);
             
             if (rc.canCompleteTowerPattern(priorityTower, targetLoc)) {
                 rc.completeTowerPattern(priorityTower, targetLoc);

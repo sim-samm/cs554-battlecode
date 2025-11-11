@@ -1907,10 +1907,15 @@ public class SoldierFunctionsTest {
         when(rc.getTeam()).thenReturn(Team.A);
         
         // No towers nearby
-        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.A))).thenReturn(new RobotInfo[0]);
+        // No enemies nearby (to avoid triggering Defense Tower priority)
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.B))).thenReturn(new RobotInfo[0]);
+        
+        // Create a ruin location for the test
+        MapLocation ruinLoc = new MapLocation(10, 10);
         
         // Call the method
-        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc);
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc, ruinLoc);
         
         // Verify it returns Money tower (Stage 1: build Money first when moneyTowers == 0)
         assertEquals("Should return Money tower when no Money towers exist", 
@@ -1929,10 +1934,15 @@ public class SoldierFunctionsTest {
         // Create Money tower but no Paint towers
         RobotInfo moneyTower = createMockRobotInfo(new MapLocation(11, 10), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
         RobotInfo[] nearbyRobots = {moneyTower};
-        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.A))).thenReturn(nearbyRobots);
+        // No enemies nearby (to avoid triggering Defense Tower priority)
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.B))).thenReturn(new RobotInfo[0]);
+        
+        // Create a ruin location for the test
+        MapLocation ruinLoc = new MapLocation(10, 10);
         
         // Call the method
-        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc);
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc, ruinLoc);
         
         // Verify it returns Paint tower (Stage 1: build Paint when paintTowers == 0)
         assertEquals("Should return Paint tower when no Paint towers exist", 
@@ -1952,10 +1962,15 @@ public class SoldierFunctionsTest {
         RobotInfo moneyTower = createMockRobotInfo(new MapLocation(11, 10), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
         RobotInfo paintTower = createMockRobotInfo(new MapLocation(12, 10), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
         RobotInfo[] nearbyRobots = {moneyTower, paintTower};
-        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.A))).thenReturn(nearbyRobots);
+        // No enemies nearby (to avoid triggering Defense Tower priority from enemy proximity)
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.B))).thenReturn(new RobotInfo[0]);
+        
+        // Create a ruin location for the test
+        MapLocation ruinLoc = new MapLocation(10, 10);
         
         // Call the method
-        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc);
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc, ruinLoc);
         
         // Verify it returns Defense tower (Stage 2: build Defense when defenseTowers == 0)
         assertEquals("Should return Defense tower when no Defense towers exist", 
@@ -1976,10 +1991,15 @@ public class SoldierFunctionsTest {
         RobotInfo paintTower = createMockRobotInfo(new MapLocation(12, 10), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
         RobotInfo defenseTower = createMockRobotInfo(new MapLocation(13, 10), UnitType.LEVEL_ONE_DEFENSE_TOWER, Team.A);
         RobotInfo[] nearbyRobots = {moneyTower, paintTower, defenseTower};
-        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.A))).thenReturn(nearbyRobots);
+        // No enemies nearby (to avoid triggering Defense Tower priority from enemy proximity)
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.B))).thenReturn(new RobotInfo[0]);
+        
+        // Create a ruin location for the test
+        MapLocation ruinLoc = new MapLocation(10, 10);
         
         // Call the method
-        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc);
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc, ruinLoc);
         
         // Verify it returns Money or Paint (Stage 3: balance logic)
         // Since moneyTowers == paintTowers (both 1), should return Money (default when equal)
@@ -2002,14 +2022,235 @@ public class SoldierFunctionsTest {
         RobotInfo paintTower = createMockRobotInfo(new MapLocation(13, 10), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
         RobotInfo defenseTower = createMockRobotInfo(new MapLocation(14, 10), UnitType.LEVEL_ONE_DEFENSE_TOWER, Team.A);
         RobotInfo[] nearbyRobots = {moneyTower1, moneyTower2, paintTower, defenseTower};
-        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(nearbyRobots);
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.A))).thenReturn(nearbyRobots);
+        // No enemies nearby (to avoid triggering Defense Tower priority from enemy proximity)
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.B))).thenReturn(new RobotInfo[0]);
+        
+        // Create a ruin location for the test
+        MapLocation ruinLoc = new MapLocation(10, 10);
         
         // Call the method
-        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc);
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc, ruinLoc);
         
         // Verify it returns Paint tower (Stage 3: paintTowers < moneyTowers, so prefer Paint)
         assertEquals("Should return Paint tower when Paint towers are fewer than Money towers", 
                     UnitType.LEVEL_ONE_PAINT_TOWER, priority);
+    }
+
+    // =====================================================================================================
+    // Acceptance Tests for Strategic Tower Selection
+    // =====================================================================================================
+
+    /**
+     * Acceptance Test #1: Defense Priority (High Enemy Threat)
+     * 
+     * Verifies the "perimeter defense" goal by ensuring the Defense Tower is prioritized 
+     * when the ruin location is vulnerable to attack (>= 2 enemies within radius squared 20).
+     * 
+     * Preconditions:
+     * - Builder Robot is at an unbuilt ruin location (Ruin Loc)
+     * - Team has enough chips to afford any tower (>= 1000)
+     * 
+     * Given: Builder Robot senses at least two enemy units within radius squared 20 of Ruin Loc
+     * When: Builder executes tower selection logic at Ruin Loc
+     * Then: Logic chooses Defense Tower (LEVEL_ONE_DEFENSE_TOWER)
+     */
+    @Test
+    public void testTowerSelection_DefensePriority_WhenEnemiesNearby() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create ruin location where tower will be built
+        MapLocation ruinLoc = new MapLocation(10, 10);
+        
+        // Create 2+ enemy robots within radius squared 20 of ruin location
+        // Enemy 1: distance squared = 4 (within radius squared 20)
+        MapLocation enemy1Loc = new MapLocation(12, 10);
+        RobotInfo enemy1 = createMockRobotInfo(enemy1Loc, UnitType.SOLDIER, Team.B);
+        when(enemy1.getLocation()).thenReturn(enemy1Loc);
+        
+        // Enemy 2: distance squared = 8 (within radius squared 20)
+        MapLocation enemy2Loc = new MapLocation(12, 12);
+        RobotInfo enemy2 = createMockRobotInfo(enemy2Loc, UnitType.SPLASHER, Team.B);
+        when(enemy2.getLocation()).thenReturn(enemy2Loc);
+        
+        // Mock senseNearbyRobots to return enemies when called with opponent team
+        RobotInfo[] enemies = {enemy1, enemy2};
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.B))).thenReturn(enemies);
+        
+        // Mock senseNearbyRobots to return empty array for allied towers (no towers nearby)
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.A))).thenReturn(new RobotInfo[0]);
+        
+        // Call the method
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc, ruinLoc);
+        
+        // Verify it returns Defense Tower (enemy threat detected)
+        assertEquals("Should return Defense Tower when 2+ enemies are within radius squared 20", 
+                    UnitType.LEVEL_ONE_DEFENSE_TOWER, priority);
+    }
+
+    /**
+     * Acceptance Test #2: Economy Priority (Money Tower - Chip Shortage/Money Focus)
+     * 
+     * Verifies the "balanced economy" goal by prioritizing chip generation when 
+     * paint production is relatively higher.
+     * 
+     * Preconditions:
+     * - Builder Robot is at an unbuilt ruin location (Ruin Loc)
+     * - Team has sufficient chips to afford a tower (>= 1000)
+     * - Current ratio favors paint generation (5 Paint Towers, 2 Money Towers, 1 Defense Tower)
+     * 
+     * Given: No enemy units are sensed nearby the Ruin Loc
+     * When: Builder executes tower selection logic, prioritizing resource balancing
+     * Then: Logic chooses Money Tower (LEVEL_ONE_MONEY_TOWER) to increase chip income
+     */
+    @Test
+    public void testTowerSelection_MoneyTower_WhenPaintTowersExceedMoneyTowers() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create ruin location where tower will be built
+        MapLocation ruinLoc = new MapLocation(10, 10);
+        
+        // Create 5 Paint Towers, 2 Money Towers, 1 Defense Tower
+        RobotInfo paintTower1 = createMockRobotInfo(new MapLocation(11, 10), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo paintTower2 = createMockRobotInfo(new MapLocation(12, 10), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo paintTower3 = createMockRobotInfo(new MapLocation(13, 10), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo paintTower4 = createMockRobotInfo(new MapLocation(14, 10), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo paintTower5 = createMockRobotInfo(new MapLocation(15, 10), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo moneyTower1 = createMockRobotInfo(new MapLocation(11, 11), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo moneyTower2 = createMockRobotInfo(new MapLocation(12, 11), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo defenseTower = createMockRobotInfo(new MapLocation(11, 12), UnitType.LEVEL_ONE_DEFENSE_TOWER, Team.A);
+        
+        RobotInfo[] nearbyAllies = {paintTower1, paintTower2, paintTower3, paintTower4, paintTower5, 
+                                   moneyTower1, moneyTower2, defenseTower};
+        
+        // Mock senseNearbyRobots to return NO enemies (empty array)
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.B))).thenReturn(new RobotInfo[0]);
+        
+        // Mock senseNearbyRobots to return allied towers
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.A))).thenReturn(nearbyAllies);
+        
+        // Call the method
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc, ruinLoc);
+        
+        // Verify it returns Money Tower (paint towers exceed money towers, need chip income)
+        assertEquals("Should return Money Tower when Paint towers exceed Money towers and no enemies nearby", 
+                    UnitType.LEVEL_ONE_MONEY_TOWER, priority);
+    }
+
+    /**
+     * Acceptance Test #3: Economy Priority (Paint Tower - Unit Production Focus)
+     * 
+     * Ensures the logic shifts focus to Paint Towers when unit production capacity is constrained,
+     * reinforcing the "balanced economy" goal.
+     * 
+     * Preconditions:
+     * - Builder Robot is at an unbuilt ruin location (Ruin Loc)
+     * - Team has sufficient chips (>= 1000)
+     * - Current ratio favors chip generation (5 Money Towers, 2 Paint Towers, 1 Defense Tower)
+     * 
+     * Given: No enemy units are sensed nearby the Ruin Loc
+     * When: Builder executes tower selection logic, prioritizing resource balancing
+     * Then: Logic chooses Paint Tower (LEVEL_ONE_PAINT_TOWER) to increase paint supply
+     */
+    @Test
+    public void testTowerSelection_PaintTower_WhenMoneyTowersExceedPaintTowers() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create ruin location where tower will be built
+        MapLocation ruinLoc = new MapLocation(10, 10);
+        
+        // Create 5 Money Towers, 2 Paint Towers, 1 Defense Tower
+        RobotInfo moneyTower1 = createMockRobotInfo(new MapLocation(11, 10), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo moneyTower2 = createMockRobotInfo(new MapLocation(12, 10), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo moneyTower3 = createMockRobotInfo(new MapLocation(13, 10), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo moneyTower4 = createMockRobotInfo(new MapLocation(14, 10), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo moneyTower5 = createMockRobotInfo(new MapLocation(15, 10), UnitType.LEVEL_ONE_MONEY_TOWER, Team.A);
+        RobotInfo paintTower1 = createMockRobotInfo(new MapLocation(11, 11), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo paintTower2 = createMockRobotInfo(new MapLocation(12, 11), UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        RobotInfo defenseTower = createMockRobotInfo(new MapLocation(11, 12), UnitType.LEVEL_ONE_DEFENSE_TOWER, Team.A);
+        
+        RobotInfo[] nearbyAllies = {moneyTower1, moneyTower2, moneyTower3, moneyTower4, moneyTower5,
+                                   paintTower1, paintTower2, defenseTower};
+        
+        // Mock senseNearbyRobots to return NO enemies (empty array)
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.B))).thenReturn(new RobotInfo[0]);
+        
+        // Mock senseNearbyRobots to return allied towers
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.A))).thenReturn(nearbyAllies);
+        
+        // Call the method
+        UnitType priority = SoldierFunctions.getTowerBuildingPriority(rc, ruinLoc);
+        
+        // Verify it returns Paint Tower (money towers exceed paint towers, need paint supply)
+        assertEquals("Should return Paint Tower when Money towers exceed Paint towers and no enemies nearby", 
+                    UnitType.LEVEL_ONE_PAINT_TOWER, priority);
+    }
+
+    /**
+     * Acceptance Test #4: Successful Pattern Completion
+     * 
+     * Verifies the functional requirement of completing the tower pattern once the type 
+     * has been selected and the pattern is painted.
+     * 
+     * Preconditions:
+     * - A Money Tower has been selected for Ruin Loc based on strategic logic
+     * - The entire 5x5 pattern area surrounding Ruin Loc is correctly painted
+     * - Team possesses the required money cost (>= 1000 for level one towers)
+     * 
+     * Given: Builder Robot calls canCompleteTowerPattern(Money Tower, Ruin Loc) and it returns true
+     * When: Builder Robot executes completeTowerPattern(Money Tower, Ruin Loc)
+     * Then: A Level One Money Tower is successfully constructed at Ruin Loc
+     */
+    @Test
+    public void testTowerCompletion_SuccessfulPatternCompletion() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getID()).thenReturn(1);
+        
+        // Create target location (ruin location)
+        MapLocation targetLoc = new MapLocation(10, 10);
+        
+        // Mock painting is complete (all tiles match)
+        MapInfo[] patternTiles = {
+            createMockMapInfo(new MapLocation(9, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 9), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY),
+            createMockMapInfo(new MapLocation(11, 9), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(9, 10), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 10), PaintType.EMPTY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(11, 10), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY),
+            createMockMapInfo(new MapLocation(9, 11), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(10, 11), PaintType.ALLY_SECONDARY, PaintType.ALLY_SECONDARY),
+            createMockMapInfo(new MapLocation(11, 11), PaintType.ALLY_PRIMARY, PaintType.ALLY_PRIMARY)
+        };
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(patternTiles);
+        
+        // Mock chips >= 1000 (construction requirement)
+        when(rc.getChips()).thenReturn(1500, 1500); // Before and after completion
+        
+        // Mock getRoundNum for logging
+        when(rc.getRoundNum()).thenReturn(100);
+        
+        // Mock no towers nearby for getTowerBuildingPriority (will return Money tower by default)
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.A))).thenReturn(new RobotInfo[0]);
+        when(rc.senseNearbyRobots(anyInt(), eq(Team.B))).thenReturn(new RobotInfo[0]);
+        
+        // Mock canCompleteTowerPattern returns true for Money Tower
+        when(rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)).thenReturn(true);
+        
+        // Mock no towers nearby for broadcastTowerBuiltSignal (returns early)
+        when(rc.senseNearbyRobots(-1, Team.A)).thenReturn(new RobotInfo[0]);
+        
+        // Call the method
+        SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
+        
+        // Verify completeTowerPattern was called exactly once with Money Tower
+        verify(rc, times(1)).completeTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
+        
+        // Verify getChips was called (at least once for checking, and again after completion)
+        verify(rc, atLeast(1)).getChips();
     }
 }
 
