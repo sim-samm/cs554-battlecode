@@ -165,6 +165,8 @@ public class MopperFunctions {
      * Mopper: Transfer paint to a given ally robot
      * Moppers have a paint capacity of 100
      * 
+     * TODO - make this function work for towers
+     * 
      */
     public static void transferPaintToAlly(RobotController rc) throws GameActionException {
         // check if attack cooldown is not exceeded
@@ -211,6 +213,19 @@ public class MopperFunctions {
                 if (rc.canTransferPaint(loc, paint_to_transfer)){
                     if (allyPaintAmount < (0.5 * totalPaintAmount)) {
                         System.out.println("Transferring paint to ally");
+                        rc.transferPaint(loc, paint_to_transfer);
+                        break;
+                    }
+                }
+            }
+
+            // if the mopper can transfer paint to a tower, it will do so
+            // for now, this applies to paint towers
+            if (allyType == UnitType.LEVEL_ONE_PAINT_TOWER || allyType == UnitType.LEVEL_TWO_PAINT_TOWER || allyType == UnitType.LEVEL_THREE_PAINT_TOWER) {
+                int paint_to_transfer = 20;
+                if (rc.canTransferPaint(loc, paint_to_transfer)) {
+                    if (allyPaintAmount < (0.5 * totalPaintAmount)) {
+                        System.out.println("Transferring paint to tower");
                         rc.transferPaint(loc, paint_to_transfer);
                         break;
                     }
