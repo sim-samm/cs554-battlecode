@@ -647,10 +647,10 @@ public class SoldierFunctions {
     /** New Soldier Function 10: getTowerBuildingPriority
      * Determines the next tower type to build based on sophisticated strategic priority:
      * Priority 0 (Highest): Defense Tower when enemies are nearby (>= 2 enemies within radius squared 20)
-     * Priority 1: Early game logic (totalTowers < 4) - prioritize Money/Paint for rapid economic growth
-     * Priority 2: Resource balance with ratios (1.5x threshold) - address critical resource imbalances
-     * Priority 3: Defense Tower percentage check - ensure at least 20% are Defense Towers
-     * Priority 4: Default alternation - alternate Money/Paint when resources are balanced
+     * Priority 1: Early game logic (totalTowers < 4) - prioritize Money/Paint for rapid economic growth with alternating tie-breaker (even → Money, odd → Paint)
+     * Priority 2: Defense Tower percentage check - ensure at least 20% are Defense Towers using ceiling function (runs before ratio checks for proactive defense)
+     * Priority 3: Resource balance with ratios (1.5x threshold) - address critical resource imbalances
+     * Priority 4: Default alternation - alternate Money/Paint when resources are balanced (even → Money, odd → Paint)
      * 
      * @param rc The RobotController instance
      * @param ruinLoc The ruin location where the tower will be built (used for enemy proximity check)
@@ -666,30 +666,65 @@ public class SoldierFunctions {
         }
         
         // Economic logic: Count existing towers to determine resource balance
-        int moneyTowers = countTowerType(rc, UnitType.LEVEL_ONE_MONEY_TOWER) +
-                         countTowerType(rc, UnitType.LEVEL_TWO_MONEY_TOWER) +
-                         countTowerType(rc, UnitType.LEVEL_THREE_MONEY_TOWER);
-        int paintTowers = countTowerType(rc, UnitType.LEVEL_ONE_PAINT_TOWER) +
-                         countTowerType(rc, UnitType.LEVEL_TWO_PAINT_TOWER) +
-                         countTowerType(rc, UnitType.LEVEL_THREE_PAINT_TOWER);
-        int defenseTowers = countTowerType(rc, UnitType.LEVEL_ONE_DEFENSE_TOWER) +
-                           countTowerType(rc, UnitType.LEVEL_TWO_DEFENSE_TOWER) +
-                           countTowerType(rc, UnitType.LEVEL_THREE_DEFENSE_TOWER);
+        // Use global counts from messages when available, fall back to local counts
+        int localMoneyTowers = countTowerType(rc, UnitType.LEVEL_ONE_MONEY_TOWER) +
+                              countTowerType(rc, UnitType.LEVEL_TWO_MONEY_TOWER) +
+                              countTowerType(rc, UnitType.LEVEL_THREE_MONEY_TOWER);
+        int localPaintTowers = countTowerType(rc, UnitType.LEVEL_ONE_PAINT_TOWER) +
+                              countTowerType(rc, UnitType.LEVEL_TWO_PAINT_TOWER) +
+                              countTowerType(rc, UnitType.LEVEL_THREE_PAINT_TOWER);
+        int localDefenseTowers = countTowerType(rc, UnitType.LEVEL_ONE_DEFENSE_TOWER) +
+                                countTowerType(rc, UnitType.LEVEL_TWO_DEFENSE_TOWER) +
+                                countTowerType(rc, UnitType.LEVEL_THREE_DEFENSE_TOWER);
+        
+        // Use global counts when available (from message-based tracking), otherwise use local counts
+        // This ensures soldiers have accurate global tower counts for proper ratio balancing
+        int globalMoneyTowers = RobotPlayer.getGlobalMoneyTowerCount();
+        int globalPaintTowers = RobotPlayer.getGlobalPaintTowerCount();
+        int globalDefenseTowers = RobotPlayer.getGlobalDefenseTowerCount();
+        
+        // Use maximum of global and local counts to ensure we don't underestimate
+        // Global counts are more accurate for coordination, but local counts ensure we see nearby towers
+        int moneyTowers = Math.max(localMoneyTowers, globalMoneyTowers >= 0 ? globalMoneyTowers : 0);
+        int paintTowers = Math.max(localPaintTowers, globalPaintTowers >= 0 ? globalPaintTowers : 0);
+        int defenseTowers = Math.max(localDefenseTowers, globalDefenseTowers >= 0 ? globalDefenseTowers : 0);
         
         int totalTowers = moneyTowers + paintTowers + defenseTowers;
         
         // Priority 1: Early game logic (replaces zero checks)
         // In early game (totalTowers < 4), prioritize rapid economic growth
-        // Build Money Tower if moneyTowers <= paintTowers, otherwise Paint Tower
+        // FIXED: Use alternating tie-breaker when moneyTowers == paintTowers (even → Money, odd → Paint)
+        // This counteracts observed Paint bias and ensures balanced economic growth from the start
         if (totalTowers < EARLY_GAME_LIMIT) {
-            if (moneyTowers <= paintTowers) {
+            if (moneyTowers < paintTowers) {
+                // Money is behind - build Money Tower
                 return UnitType.LEVEL_ONE_MONEY_TOWER;
-            } else {
+            } else if (paintTowers < moneyTowers) {
+                // Paint is behind - build Paint Tower
                 return UnitType.LEVEL_ONE_PAINT_TOWER;
+            } else {
+                // Tie: Alternate based on totalTowers to ensure balanced growth
+                // Even totalTowers → Money Tower (to counteract observed Paint bias)
+                // Odd totalTowers → Paint Tower
+                if (totalTowers % 2 == 0) {
+                    return UnitType.LEVEL_ONE_MONEY_TOWER;
+                } else {
+                    return UnitType.LEVEL_ONE_PAINT_TOWER;
+                }
             }
         }
         
-        // Priority 2: Resource balance with ratios (1.5x threshold using integer math)
+        // Priority 2: Defense Tower percentage check (MOVED UP from Priority 3)
+        // Ensure at least 20% of towers are Defense Towers for perimeter defense
+        // This check runs before economic ratio checks to prioritize proactive defense
+        // Check: defenseTowers < requiredDefense using ceiling function (totalTowers + 4) / 5
+        // This ensures the check triggers correctly when totalTowers < 5 (e.g., 4 towers → requiredDefense = 1)
+        int requiredDefense = (totalTowers + 4) / DEFENSE_TOWER_PERCENTAGE_DENOMINATOR; // Ceiling function
+        if (defenseTowers < requiredDefense) {
+            return UnitType.LEVEL_ONE_DEFENSE_TOWER;
+        }
+        
+        // Priority 3: Resource balance with ratios (1.5x threshold using integer math)
         // If paint towers are critically low (paintTowers * 3 < moneyTowers * 2),
         // prioritize Paint Tower to balance economy
         if (paintTowers * 3 < moneyTowers * 2) {
@@ -700,13 +735,6 @@ public class SoldierFunctions {
         // prioritize Money Tower to balance economy
         if (moneyTowers * 3 < paintTowers * 2) {
             return UnitType.LEVEL_ONE_MONEY_TOWER;
-        }
-        
-        // Priority 3: Defense Tower percentage check
-        // Ensure at least 20% of towers are Defense Towers for perimeter defense
-        // Check: defenseTowers < totalTowers / 5 (equivalent to < 20%)
-        if (defenseTowers < totalTowers / DEFENSE_TOWER_PERCENTAGE_DENOMINATOR) {
-            return UnitType.LEVEL_ONE_DEFENSE_TOWER;
         }
         
         // Priority 4: Default alternation (only when ratios are balanced)
@@ -773,6 +801,25 @@ public class SoldierFunctions {
             }
             
             if (towerBuilt) {
+                // Update global tower counts immediately when a tower is built
+                // This ensures accurate counts for future tower building decisions
+                if (priorityTower == UnitType.LEVEL_ONE_MONEY_TOWER || 
+                    priorityTower == UnitType.LEVEL_TWO_MONEY_TOWER || 
+                    priorityTower == UnitType.LEVEL_THREE_MONEY_TOWER) {
+                    int currentMoneyCount = RobotPlayer.getGlobalMoneyTowerCount();
+                    RobotPlayer.globalMoneyTowerCount = (currentMoneyCount >= 0 ? currentMoneyCount : 0) + 1;
+                } else if (priorityTower == UnitType.LEVEL_ONE_PAINT_TOWER || 
+                          priorityTower == UnitType.LEVEL_TWO_PAINT_TOWER || 
+                          priorityTower == UnitType.LEVEL_THREE_PAINT_TOWER) {
+                    int currentPaintCount = RobotPlayer.getGlobalPaintTowerCount();
+                    RobotPlayer.globalPaintTowerCount = (currentPaintCount >= 0 ? currentPaintCount : 0) + 1;
+                } else if (priorityTower == UnitType.LEVEL_ONE_DEFENSE_TOWER || 
+                          priorityTower == UnitType.LEVEL_TWO_DEFENSE_TOWER || 
+                          priorityTower == UnitType.LEVEL_THREE_DEFENSE_TOWER) {
+                    int currentDefenseCount = RobotPlayer.getGlobalDefenseTowerCount();
+                    RobotPlayer.globalDefenseTowerCount = (currentDefenseCount >= 0 ? currentDefenseCount : 0) + 1;
+                }
+                
                 // Message Cleanup Logic: Check chip state after completion and send appropriate message
                 // Check chip state after tower completion
                 int chipsAfterCompletion = rc.getChips();
