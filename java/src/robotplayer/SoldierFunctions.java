@@ -601,6 +601,19 @@ public class SoldierFunctions {
      */
     private static final int ENEMY_DETECTION_RADIUS_SQUARED = 20;
 
+    /**
+     * Early game limit for tower count.
+     * When total towers are below this limit, prioritize rapid economic growth
+     * by building Money/Paint towers based on current counts.
+     */
+    private static final int EARLY_GAME_LIMIT = 4;
+
+    /**
+     * Defense Tower percentage denominator.
+     * Ensures at least 1/5 (20%) of towers are Defense Towers for perimeter defense.
+     */
+    private static final int DEFENSE_TOWER_PERCENTAGE_DENOMINATOR = 5;
+
     /** Helper function: countEnemiesNearRuin
      * Counts enemy units within a specified radius squared of a ruin location.
      * Used to determine if Defense Tower priority should be triggered (>= 2 enemies).
@@ -632,11 +645,12 @@ public class SoldierFunctions {
     }
 
     /** New Soldier Function 10: getTowerBuildingPriority
-     * Determines the next tower type to build based on strategic priority:
+     * Determines the next tower type to build based on sophisticated strategic priority:
      * Priority 0 (Highest): Defense Tower when enemies are nearby (>= 2 enemies within radius squared 20)
-     * Priority 1: Build Money then Paint (or vice versa) - Stage 1
-     * Priority 2: Build first Defense Tower - Stage 2
-     * Priority 3: Cycle Money/Paint maintaining balance - Stage 3
+     * Priority 1: Early game logic (totalTowers < 4) - prioritize Money/Paint for rapid economic growth
+     * Priority 2: Resource balance with ratios (1.5x threshold) - address critical resource imbalances
+     * Priority 3: Defense Tower percentage check - ensure at least 20% are Defense Towers
+     * Priority 4: Default alternation - alternate Money/Paint when resources are balanced
      * 
      * @param rc The RobotController instance
      * @param ruinLoc The ruin location where the tower will be built (used for enemy proximity check)
@@ -662,18 +676,48 @@ public class SoldierFunctions {
                            countTowerType(rc, UnitType.LEVEL_TWO_DEFENSE_TOWER) +
                            countTowerType(rc, UnitType.LEVEL_THREE_DEFENSE_TOWER);
         
-        // Stage 1: Build Money then Paint (or vice versa)
-        if (moneyTowers == 0) return UnitType.LEVEL_ONE_MONEY_TOWER;
-        if (paintTowers == 0) return UnitType.LEVEL_ONE_PAINT_TOWER;
+        int totalTowers = moneyTowers + paintTowers + defenseTowers;
         
-        // Stage 2: Build first Defense Tower
-        if (defenseTowers == 0) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
+        // Priority 1: Early game logic (replaces zero checks)
+        // In early game (totalTowers < 4), prioritize rapid economic growth
+        // Build Money Tower if moneyTowers <= paintTowers, otherwise Paint Tower
+        if (totalTowers < EARLY_GAME_LIMIT) {
+            if (moneyTowers <= paintTowers) {
+                return UnitType.LEVEL_ONE_MONEY_TOWER;
+            } else {
+                return UnitType.LEVEL_ONE_PAINT_TOWER;
+            }
+        }
         
-        // Stage 3: Cycle Money/Paint maintaining balance
-        // If paint towers are fewer than money towers, prioritize paint to balance economy
-        if (paintTowers < moneyTowers) return UnitType.LEVEL_ONE_PAINT_TOWER;
-        // Otherwise, prioritize money (default when paintTowers >= moneyTowers)
-        return UnitType.LEVEL_ONE_MONEY_TOWER;
+        // Priority 2: Resource balance with ratios (1.5x threshold using integer math)
+        // If paint towers are critically low (paintTowers * 3 < moneyTowers * 2),
+        // prioritize Paint Tower to balance economy
+        if (paintTowers * 3 < moneyTowers * 2) {
+            return UnitType.LEVEL_ONE_PAINT_TOWER;
+        }
+        
+        // If money towers are critically low (moneyTowers * 3 < paintTowers * 2),
+        // prioritize Money Tower to balance economy
+        if (moneyTowers * 3 < paintTowers * 2) {
+            return UnitType.LEVEL_ONE_MONEY_TOWER;
+        }
+        
+        // Priority 3: Defense Tower percentage check
+        // Ensure at least 20% of towers are Defense Towers for perimeter defense
+        // Check: defenseTowers < totalTowers / 5 (equivalent to < 20%)
+        if (defenseTowers < totalTowers / DEFENSE_TOWER_PERCENTAGE_DENOMINATOR) {
+            return UnitType.LEVEL_ONE_DEFENSE_TOWER;
+        }
+        
+        // Priority 4: Default alternation (only when ratios are balanced)
+        // When resources are balanced and Defense percentage is met,
+        // alternate between Money and Paint based on totalTowers % 2
+        // This serves as the ultimate tie-breaker when all specific needs are satisfied
+        if (totalTowers % 2 == 0) {
+            return UnitType.LEVEL_ONE_MONEY_TOWER; // Even: Money Tower
+        } else {
+            return UnitType.LEVEL_ONE_PAINT_TOWER; // Odd: Paint Tower
+        }
     }
 
     /** New Soldier Function 8: monitorChipsAndCompleteTower
@@ -711,8 +755,11 @@ public class SoldierFunctions {
             // Use strategic tower building priority: Defense (enemy threat) → Money/Paint (economy balance)
             UnitType priorityTower = getTowerBuildingPriority(rc, targetLoc);
             
+            // Only build the priority tower type - no fallback logic
             if (rc.canCompleteTowerPattern(priorityTower, targetLoc)) {
                 rc.completeTowerPattern(priorityTower, targetLoc);
+                towerBuilt = true;
+                
                 if (priorityTower == UnitType.LEVEL_ONE_PAINT_TOWER) {
                     rc.setTimelineMarker("Tower built", 0, 255, 0);
                     System.out.println("Built a paint tower at " + targetLoc + "!");
@@ -723,29 +770,10 @@ public class SoldierFunctions {
                     rc.setTimelineMarker("Tower built", 255, 255, 0);
                     System.out.println("Built a defense tower at " + targetLoc + "!");
                 }
-                towerBuilt = true;
-            } else {
-                // Fallback: try other tower types if priority not available
-                if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc)) {
-                    rc.completeTowerPattern(UnitType.LEVEL_ONE_PAINT_TOWER, targetLoc);
-                    rc.setTimelineMarker("Tower built", 0, 255, 0);
-                    System.out.println("Built a paint tower at " + targetLoc + "! (fallback)");
-                    towerBuilt = true;
-                } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc)) {
-                    rc.completeTowerPattern(UnitType.LEVEL_ONE_MONEY_TOWER, targetLoc);
-                    rc.setTimelineMarker("Tower built", 0, 255, 255);
-                    System.out.println("Built a money tower at " + targetLoc + "! (fallback)");
-                    towerBuilt = true;
-                } else if (rc.canCompleteTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc)) {
-                    rc.completeTowerPattern(UnitType.LEVEL_ONE_DEFENSE_TOWER, targetLoc);
-                    rc.setTimelineMarker("Tower built", 255, 255, 0);
-                    System.out.println("Built a defense tower at " + targetLoc + "! (fallback)");
-                    towerBuilt = true;
-                }
             }
             
-            // Message Cleanup Logic: Check chip state after completion and send appropriate message
             if (towerBuilt) {
+                // Message Cleanup Logic: Check chip state after completion and send appropriate message
                 // Check chip state after tower completion
                 int chipsAfterCompletion = rc.getChips();
                 System.out.println("[TOWER_BUILT] Soldier #" + soldierID + " completed tower at " + targetLoc + " - chips after completion: " + chipsAfterCompletion);
