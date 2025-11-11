@@ -53,6 +53,11 @@ public class MopperFunctions {
      * Move the mopper toward a tile with enemy paint or an enemy robot.
      * Move randomly if no enemies are found.
      * Ensure cooldown conditions are respected.
+     * 
+     * Parameters:
+     * - rc (RobotController)
+     * - dir (Direction): A non-random direction. Required if randomDir is null.
+     * - randomDir (Direction): A random direction. Required if dir is null.
      */
     public static void moveTowardEnemyTile(RobotController rc, Direction dir, Direction randomDir) throws GameActionException {
 
@@ -67,15 +72,35 @@ public class MopperFunctions {
         
         // check if movement is ready
         if (!rc.isMovementReady()) {
+            System.out.println("Mopper: Unable to move, movement is not ready");
             return;
         }
 
         // if direction is null, use a random direction
         // otherwise, use the specified direction
         if (dir == null) {
+            System.out.println("Mopper: No enemy found, moving randomly");
             moveTo = randomDir;
-        } else {
-            moveTo = dir;
+        } else { // 
+            System.out.println("Mopper: Moving in direction");
+                        
+            if (!rc.canMove(dir)) { // Ensure the mopper doesn't get stuck on ruins
+
+                // check alternate paths (left, right, reverse)
+                Direction leftDir = dir.rotateLeft();
+                Direction rightDir = dir.rotateRight();
+                Direction reverseDir = dir.opposite();
+
+                if (rc.canMove(leftDir)) { // move left
+                    moveTo = leftDir;
+                } else if (rc.canMove(rightDir)) { // move right
+                    moveTo = rightDir;
+                } else if (rc.canMove(reverseDir)) { // try moving in the opposite direction
+                    moveTo = reverseDir;
+                }
+            } else { // mopper can move in the original direction.
+                moveTo = dir;
+            }
         }
 
         // move if allowed
@@ -221,12 +246,17 @@ public class MopperFunctions {
 
             // if the mopper can transfer paint to a tower, it will do so
             // for now, this applies to paint towers
-            if (allyType == UnitType.LEVEL_ONE_PAINT_TOWER || allyType == UnitType.LEVEL_TWO_PAINT_TOWER || allyType == UnitType.LEVEL_THREE_PAINT_TOWER) {
-                int paint_to_transfer = 20;
+            if (
+                allyType == UnitType.LEVEL_ONE_PAINT_TOWER || 
+                allyType == UnitType.LEVEL_TWO_PAINT_TOWER || 
+                allyType == UnitType.LEVEL_THREE_PAINT_TOWER) {
+                int paint_to_transfer = 50;
                 if (rc.canTransferPaint(loc, paint_to_transfer)) {
                     if (allyPaintAmount < (0.5 * totalPaintAmount)) {
                         System.out.println("Transferring paint to tower");
                         rc.transferPaint(loc, paint_to_transfer);
+                        break;
+                    } else {
                         break;
                     }
                 }

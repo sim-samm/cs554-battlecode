@@ -1364,10 +1364,11 @@ public static void runSoldier(RobotController rc) throws GameActionException {
                     // there is an enemy robot, check team and type
                     Team enemyBotTeam = enemyBot.getTeam();                 // ensure the enemyBot is an opponent
                     UnitType enemyBotType = enemyBot.getType();             // confirm the enemyBot is a robot (not a tower)
+                    boolean isEnemyBotARobot = (enemyBotType == UnitType.MOPPER || enemyBotType == UnitType.SOLDIER || enemyBotType == UnitType.SPLASHER);
+                    boolean isBotOnEnemyTeam = enemyBotTeam == rc.getTeam().opponent();
 
 
-                    if (enemyBotTeam == rc.getTeam().opponent() && 
-                    (enemyBotType == UnitType.MOPPER || enemyBotType == UnitType.SOLDIER || enemyBotType == UnitType.SPLASHER)) {
+                    if (isBotOnEnemyTeam && isEnemyBotARobot) {
                         // mop swing if possible, otherwise, do a standard attack
                         if (rc.canMopSwing(dir)){
                             if (rc.isActionReady()) {                       // do not mop swing if action is not ready
