@@ -173,8 +173,8 @@ public class MopperFunctions {
                     towers.getType() == UnitType.LEVEL_THREE_PAINT_TOWER) {
                     // check if paint can be moved to the robot
                     // TODO: adjust paint amount to transfer
-                    if (rc.canTransferPaint(towers.getLocation(), -100)) {
-                        rc.transferPaint(towers.getLocation(), -100);
+                    if (rc.canTransferPaint(towers.getLocation(), -50)) {
+                        rc.transferPaint(towers.getLocation(), -50);
                         System.out.println("Tower refilling robot with 100 paint");
                         break;
                     }
