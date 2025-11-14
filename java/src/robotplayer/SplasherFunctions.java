@@ -153,6 +153,7 @@ public class SplasherFunctions {
         int bestEnemyPaintCount = -1;
         int bestEmptyTileCount = -1;
         int bestSRPDistance = Integer.MAX_VALUE;
+        int bestDistanceToSplasher = Integer.MAX_VALUE;
         
         // Evaluate each candidate location
         for (MapLocation candidate : candidates) {
@@ -170,6 +171,7 @@ public class SplasherFunctions {
                 bestEnemyPaintCount = enemyPaintCount;
                 bestEmptyTileCount = countEmptyTilesInAoE(rc, candidate);
                 bestSRPDistance = getDistanceToNearestSRP(candidate, enemySRPs);
+                bestDistanceToSplasher = myLoc.distanceSquaredTo(candidate);
             }
             // Tiebreaker 1: If enemy paint counts are equal, check SRP proximity
             else if (enemyPaintCount == bestEnemyPaintCount && enemyPaintCount > 0) {
@@ -180,6 +182,7 @@ public class SplasherFunctions {
                     bestTarget = candidate;
                     bestEmptyTileCount = countEmptyTilesInAoE(rc, candidate);
                     bestSRPDistance = srpDistance;
+                    bestDistanceToSplasher = myLoc.distanceSquaredTo(candidate);
                 }
                 // Tiebreaker 2: If SRP distances are also equal (or no SRPs), maximize empty tiles
                 else if (srpDistance == bestSRPDistance) {
@@ -187,7 +190,25 @@ public class SplasherFunctions {
                     if (emptyTileCount > bestEmptyTileCount) {
                         bestTarget = candidate;
                         bestEmptyTileCount = emptyTileCount;
+                        bestDistanceToSplasher = myLoc.distanceSquaredTo(candidate);
                     }
+                }
+            }
+            // Threshold T case: When all candidates have 0 enemy paint, maximize expansion
+            else if (enemyPaintCount == bestEnemyPaintCount && enemyPaintCount == 0) {
+                int emptyTileCount = countEmptyTilesInAoE(rc, candidate);
+                int distanceToSplasher = myLoc.distanceSquaredTo(candidate);
+                
+                // Prioritize empty tile count
+                if (emptyTileCount > bestEmptyTileCount) {
+                    bestTarget = candidate;
+                    bestEmptyTileCount = emptyTileCount;
+                    bestDistanceToSplasher = distanceToSplasher;
+                }
+                // Tiebreaker: If empty tiles are equal, select closer target
+                else if (emptyTileCount == bestEmptyTileCount && distanceToSplasher < bestDistanceToSplasher) {
+                    bestTarget = candidate;
+                    bestDistanceToSplasher = distanceToSplasher;
                 }
             }
         }
