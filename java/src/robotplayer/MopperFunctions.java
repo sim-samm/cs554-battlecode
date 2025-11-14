@@ -109,6 +109,65 @@ public class MopperFunctions {
         }
     }
 
+
+    // New function: Find the closest enemy ruin with tiles
+    // The plan is to have the mopper clear tiles around the ruin to prevent the enemy from completing towers
+    // on that ruin.
+    public static MapLocation findClosestRuinWithEnemyTiles(RobotController rc) throws GameActionException {
+        // sense nearby ruins in the vision radius
+        MapLocation[] ruins = rc.senseNearbyRuins(-1);
+        MapLocation closestRuin = null;
+
+        // find the closest ruin.
+        int closestRuinDistance = 1000000;
+
+        for (MapLocation ruin: ruins) {
+            // get distance
+            int dist = ruin.distanceSquaredTo(rc.getLocation());
+
+            if (dist < closestRuinDistance) {
+                closestRuinDistance = dist;
+                closestRuin = ruin;
+            }
+        }
+
+        // check adjacent tiles next to the ruin
+        if (closestRuin != null) {
+
+            MapInfo closestRuinInfo = rc.senseMapInfo(closestRuin);
+            closestRuinInfo.getPaint();
+    
+            MapLocation sLeft = closestRuin.translate(-1, 0);
+            MapLocation sRight = closestRuin.translate(1, 0);
+            MapLocation sUp = closestRuin.translate(0, 1);
+            MapLocation sDown = closestRuin.translate(0, -1);
+            MapLocation diagLeftUp = closestRuin.translate(-1, 1);
+            MapLocation diagLeftDown = closestRuin.translate(-1, -1);
+            MapLocation diagRightUp = closestRuin.translate(1, 1);
+            MapLocation diagRightDown = closestRuin.translate(1, -1);
+            MapLocation[] adjLocations = {sLeft, sRight, sUp, sDown, diagLeftUp, diagLeftDown, diagRightUp, diagRightDown};
+    
+            // find the tile that is close enough and within the direction of the robot.
+            for (MapLocation adjTile: adjLocations) {
+                
+                boolean isCloseEnough = adjTile.isWithinDistanceSquared(rc.getLocation(), 3);
+                if (isCloseEnough) {
+                    MapInfo adjTileInfo = rc.senseMapInfo(adjTile);
+                    PaintType adjTilePaint = adjTileInfo.getPaint();
+                    if (adjTilePaint.isEnemy()) {
+                        return adjTile;
+                    }
+                } else {
+                    return null;
+                }
+            }
+        }
+
+        // at this point, we know the closest ruin with enemy tiles.
+        // 
+        return null;
+    }
+
     /*
      * Mopper: Attack an enemy tile 
      * This attack removes paint from the tile.

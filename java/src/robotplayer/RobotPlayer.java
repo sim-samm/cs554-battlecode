@@ -1346,56 +1346,96 @@ public static void runSoldier(RobotController rc) throws GameActionException {
         // transfer paint to an ally if possible
         MopperFunctions.transferPaintToAlly(rc);
 
-        // Attempt to find an enemy tile and move there.
-        // Attack the enemy tile if it is in range
-        // if no enemy tile exists, move randomly.
-        MapLocation enemyLoc = MopperFunctions.findEnemyTile(rc);
-        Direction dir = null;                                               // placeholder direction variable - determine where to move the bot
+        // sense enemy robots and try to do a mop swing
+        RobotInfo[] enemyRobots = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
+        for (RobotInfo enemyRobot: enemyRobots) {
 
-        if (enemyLoc == null) { 
-            dir = directions[rng.nextInt(directions.length)];                                            // no enemy robot or enemy paint tile found in vision radius, move randomly
-            MopperFunctions.moveTowardEnemyTile(rc, null, dir);                              // move randomly
-        } else {                                                            // found an enemy tile - move toward it and attack adjacent enemies
-            dir = rc.getLocation().directionTo(enemyLoc);                   // get the direction toward the enemy tile
-
-            if (enemyLoc.isAdjacentTo(rc.getLocation())) {                  // enemy tile is adjacent to current location
-                RobotInfo enemyBot = rc.senseRobotAtLocation(enemyLoc);     // check if there is an enemy bot
-                if (enemyBot != null) {                                     // enemy bot found
-                    // there is an enemy robot, check team and type
-                    Team enemyBotTeam = enemyBot.getTeam();                 // ensure the enemyBot is an opponent
-                    UnitType enemyBotType = enemyBot.getType();             // confirm the enemyBot is a robot (not a tower)
-                    boolean isEnemyBotARobot = (enemyBotType == UnitType.MOPPER || enemyBotType == UnitType.SOLDIER || enemyBotType == UnitType.SPLASHER);
-                    boolean isBotOnEnemyTeam = enemyBotTeam == rc.getTeam().opponent();
-
-
-                    if (isBotOnEnemyTeam && isEnemyBotARobot) {
-                        // mop swing if possible, otherwise, do a standard attack
-                        if (rc.canMopSwing(dir)){
-                            if (rc.isActionReady()) {                       // do not mop swing if action is not ready
-                                rc.mopSwing(dir);
-                                System.out.println("Mop Swing! Booyah!");
-                            }
-                        } else {                                            // mop swing not possible
-                            //System.out.println("Standard Mopper attack");
-                            MopperFunctions.attackEnemyTile(rc, enemyLoc);                  // standard mopper attack
-                        }
-                    } else {                                                // enemy bot is a tower or bot is an ally
-                        // move randomly
-                        dir = directions[rng.nextInt(directions.length)];
-                        MopperFunctions.moveTowardEnemyTile(rc, null, dir);                  // move randomly
+            // get information about the enemy robot
+            Team enemyBotTeam = rc.getTeam().opponent();
+            UnitType enemyBotType = enemyRobot.getType();
+            boolean isEnemyBotARobot = (enemyBotType == UnitType.MOPPER || enemyBotType == UnitType.SOLDIER || enemyBotType == UnitType.SPLASHER);
+            MapLocation enemyBotLocation = enemyRobot.getLocation();
+            // only mop swing at enemy robots
+            if (isEnemyBotARobot && enemyBotTeam == enemyRobot.getTeam()) {
+                if (enemyBotLocation.isAdjacentTo(rc.getLocation())) {
+                    if (rc.canMopSwing(rc.getLocation().directionTo(enemyBotLocation))) {
+                        System.out.println("Mop Swing! Booyah!");
+                        rc.mopSwing(rc.getLocation().directionTo(enemyBotLocation));
                     }
-                } else {                                                    // no enemy bot found, move toward enemy loc
-                    MopperFunctions.attackEnemyTile(rc, enemyLoc);                          // standard mopper attack
                 }
-            } else {
-                // at this point, the enemy tile is not adjacent to the current location
-                
-                MopperFunctions.moveTowardEnemyTile(rc, dir, null);                               // move toward the enemy tile
             }
 
         }
 
+        // try to attack the current tile if possible
+        PaintType paintOnCurrentTile = rc.senseMapInfo(rc.getLocation()).getPaint();
+        if (paintOnCurrentTile.isEnemy()) {
+            if (rc.canAttack(rc.getLocation())) {
+                System.out.println("MOPPER: Attacking current tile");
+                rc.attack(rc.getLocation());
+            }
+        }
+
+        // try to attack adjacent tiles if possible
+        MapInfo [] enemyTiles = rc.senseNearbyMapInfos(rc.getLocation());
+        for (MapInfo enemyTile: enemyTiles) {
+            PaintType enemyPaint = enemyTile.getPaint();
+            if (enemyPaint.isEnemy()) {
+                if (rc.canAttack(enemyTile.getMapLocation())) {
+                    System.out.println("MOPPER: Attacking adjacent tiles");
+                    rc.attack(enemyTile.getMapLocation());
+                }
+            }
+        }
+
+        // Attempt to find an enemy tile and move there.
+        // Attack the enemy tile if it is in range
+        // if no enemy tile exists, move randomly.
+        MapLocation enemyLoc = MopperFunctions.findEnemyTile(rc);
+
+        // check for a closest ruin
+        MapLocation closestRuin = MopperFunctions.findClosestRuinWithEnemyTiles(rc);
         
+        Direction dir = null;                                               // placeholder direction variable - determine where to move the bot
+
+        // rewritten movement logic
+        if (enemyLoc == null && closestRuin == null) { // no enemy tile or ruin found
+            dir = directions[rng.nextInt(directions.length)];                                            // no enemy robot or enemy paint tile found in vision radius, move randomly
+            
+            MopperFunctions.moveTowardEnemyTile(rc, null, dir);    
+        } else if (enemyLoc != null && closestRuin == null) { // found enemy tile but no ruin
+            dir = rc.getLocation().directionTo(enemyLoc);                   // get the direction toward the enemy tile
+            MopperFunctions.attackEnemyTile(rc, enemyLoc);
+            MopperFunctions.moveTowardEnemyTile(rc, dir, null); 
+        } else if (enemyLoc == null && closestRuin != null) { // found ruin but no enemy tile
+            dir = rc.getLocation().directionTo(closestRuin);
+            MopperFunctions.attackEnemyTile(rc, closestRuin);
+            MopperFunctions.moveTowardEnemyTile(rc, dir, null);
+        } else if (enemyLoc != null && closestRuin != null) { // found ruin and enemy tile.
+            // pick the closer location
+            int enemyDist = enemyLoc.distanceSquaredTo(rc.getLocation());
+            int ruinDist = closestRuin.distanceSquaredTo(rc.getLocation());
+
+            // choose the enemy tile if closer
+            if (enemyDist < ruinDist) {
+                dir = rc.getLocation().directionTo(enemyLoc);
+                MopperFunctions.attackEnemyTile(rc, enemyLoc);
+                MopperFunctions.moveTowardEnemyTile(rc, dir, null);
+            } else if (ruinDist < enemyDist) { // choose the ruin if closer
+                dir = rc.getLocation().directionTo(closestRuin);
+                MopperFunctions.attackEnemyTile(rc, closestRuin);
+                MopperFunctions.moveTowardEnemyTile(rc, dir, null);
+            } else { // both are at the same distance
+                // always move toward the enemy
+                dir = rc.getLocation().directionTo(enemyLoc);
+                MopperFunctions.attackEnemyTile(rc, enemyLoc);
+                MopperFunctions.moveTowardEnemyTile(rc, dir, null);
+            }
+
+            // move randomly after doing the above
+            dir = directions[rng.nextInt(directions.length)];                                            // no enemy robot or enemy paint tile found in vision radius, move randomly
+            MopperFunctions.moveTowardEnemyTile(rc, null, dir);  
+        }
 
         // We can also move our code into different methods or classes to better organize it!
         updateEnemyRobots(rc);
