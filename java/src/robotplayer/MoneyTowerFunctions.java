@@ -16,17 +16,7 @@ public class MoneyTowerFunctions {
      */
     public static void runMoneyTower(RobotController rc) throws GameActionException{    
         int level = getTowerLevel(rc);
-        generateChips(rc, level);
         updateIndicator(rc, level);
-    }
-
-    /**
-     * Generates chips for the team according to this tower's level.
-     */
-    private static void generateChips(RobotController rc, int level) throws GameActionException{
-        int toAdd = CHIPS_PER_TURN[Math.max(0, Math.min(level - 1, CHIPS_PER_TURN.length - 1))];
-        // Add chips to global team pool - change method as appropriate for your engine
-        rc.addTeamChips(toAdd);
     }
     
     /**
