@@ -21,6 +21,7 @@ public class SplasherFunctions {
     static final int SPLASHER_ATTACK_RANGE = 2; // 2 units (not √8)
     static final int SPLASHER_AOE_RADIUS_SQUARED = GameConstants.SPLASHER_ATTACK_AOE_RADIUS_SQUARED;
     static final int SPLASHER_OVERPAINT_RADIUS_SQUARED = GameConstants.SPLASHER_ATTACK_ENEMY_PAINT_RADIUS_SQUARED;
+    static final int MICRO_RANGE_SQUARED = 8; // Micro range for candidate generation
     static final int SPLASHER_DAMAGE = 100;
     static final int SPLASHER_VISION_RADIUS_SQUARED = 20; // √20 units
     static final int SPLASHER_PAINT_CAPACITY = 300;
@@ -53,36 +54,161 @@ public class SplasherFunctions {
 
 
     /**
-     * Find the best attack target for AoE splash attack
+     * Counts enemy-painted tiles within the override radius (r²=2) of a target location.
+     * @param rc RobotController instance
+     * @param targetLocation The location to check around
+     * @return Count of tiles with enemy paint (ENEMY_PRIMARY or ENEMY_SECONDARY)
      */
-    public static MapLocation findBestAttackTarget(RobotController rc) throws GameActionException {
-        MapLocation bestTarget = null;
-        int bestScore = 0;
-        
-        // Look for enemy towers within attack range (2 units)
-        RobotInfo[] nearbyEnemies = rc.senseNearbyRobots(SPLASHER_ATTACK_RANGE, rc.getTeam().opponent());
-        
-        for (RobotInfo enemy : nearbyEnemies) {
-            if (enemy.getType() == UnitType.LEVEL_ONE_PAINT_TOWER || 
-                enemy.getType() == UnitType.LEVEL_TWO_PAINT_TOWER || 
-                enemy.getType() == UnitType.LEVEL_THREE_PAINT_TOWER) {
-                
-                // Calculate how many enemies would be hit by AoE
-                int score = calculateAoEScore(rc, enemy.location);
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestTarget = enemy.location;
+    private static int countEnemyPaintInOverrideRadius(RobotController rc, MapLocation targetLocation) throws GameActionException {
+        MapInfo[] tiles = rc.senseNearbyMapInfos(targetLocation, SPLASHER_OVERPAINT_RADIUS_SQUARED);
+        if (tiles == null) {
+            return 0;
+        }
+        int count = 0;
+        for (MapInfo tile : tiles) {
+            if (tile != null) {
+                PaintType paint = tile.getPaint();
+                if (paint == PaintType.ENEMY_PRIMARY || paint == PaintType.ENEMY_SECONDARY) {
+                    count++;
                 }
             }
         }
+        return count;
+    }
+
+    /**
+     * Counts empty tiles within the full AoE radius (r²=4) of a target location.
+     * @param rc RobotController instance
+     * @param targetLocation The location to check around
+     * @return Count of tiles with EMPTY paint
+     */
+    private static int countEmptyTilesInAoE(RobotController rc, MapLocation targetLocation) throws GameActionException {
+        MapInfo[] tiles = rc.senseNearbyMapInfos(targetLocation, SPLASHER_AOE_RADIUS_SQUARED);
+        if (tiles == null) {
+            return 0;
+        }
+        int count = 0;
+        for (MapInfo tile : tiles) {
+            if (tile != null) {
+                PaintType paint = tile.getPaint();
+                if (paint == PaintType.EMPTY) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Calculates the minimum distance squared to any enemy SRP center.
+     * @param location The location to measure from
+     * @param enemySRPs Array of enemy SRP center locations (may be null)
+     * @return Minimum distance squared, or Integer.MAX_VALUE if no SRPs provided
+     */
+    private static int getDistanceToNearestSRP(MapLocation location, MapLocation[] enemySRPs) {
+        if (enemySRPs == null || enemySRPs.length == 0) {
+            return Integer.MAX_VALUE;
+        }
         
-        // If no towers found, look for any enemies
-        if (bestTarget == null) {
-            for (RobotInfo enemy : nearbyEnemies) {
-                int score = calculateAoEScore(rc, enemy.location);
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestTarget = enemy.location;
+        int minDistance = Integer.MAX_VALUE;
+        for (MapLocation srp : enemySRPs) {
+            if (srp != null) {
+                int distance = location.distanceSquaredTo(srp);
+                if (distance < minDistance) {
+                    minDistance = distance;
+                }
+            }
+        }
+        return minDistance;
+    }
+
+    /**
+     * Find the best attack target for AoE splash attack
+     * Delegates to overloaded version with null SRPs for backward compatibility.
+     */
+    public static MapLocation findBestAttackTarget(RobotController rc) throws GameActionException {
+        return findBestAttackTarget(rc, null);
+    }
+
+    /**
+     * Find the best attack target for AoE splash attack based on enemy paint override.
+     * Prioritizes locations that maximize enemy paint override in r²=2.
+     * 
+     * @param rc RobotController instance
+     * @param enemySRPs Optional array of enemy SRP center locations for tiebreaking
+     * @return Best attack location, or null if no valid targets found
+     */
+    public static MapLocation findBestAttackTarget(RobotController rc, MapLocation[] enemySRPs) throws GameActionException {
+        MapLocation myLoc = rc.getLocation();
+        
+        // Generate candidate locations within micro range (r²=8)
+        MapLocation[] candidates = rc.getAllLocationsWithinRadiusSquared(myLoc, MICRO_RANGE_SQUARED);
+        
+        // Handle null or empty candidates
+        if (candidates == null || candidates.length == 0) {
+            return null;
+        }
+        
+        MapLocation bestTarget = null;
+        int bestEnemyPaintCount = -1;
+        int bestEmptyTileCount = -1;
+        int bestSRPDistance = Integer.MAX_VALUE;
+        int bestDistanceToSplasher = Integer.MAX_VALUE;
+        
+        // Evaluate each candidate location
+        for (MapLocation candidate : candidates) {
+            // Filter: must be attackable
+            if (!rc.canAttack(candidate)) {
+                continue;
+            }
+            
+            // Primary metric: Count enemy paint in r²=2
+            int enemyPaintCount = countEnemyPaintInOverrideRadius(rc, candidate);
+            
+            // If this location has more enemy paint, it's the new best
+            if (enemyPaintCount > bestEnemyPaintCount) {
+                bestTarget = candidate;
+                bestEnemyPaintCount = enemyPaintCount;
+                bestEmptyTileCount = countEmptyTilesInAoE(rc, candidate);
+                bestSRPDistance = getDistanceToNearestSRP(candidate, enemySRPs);
+                bestDistanceToSplasher = myLoc.distanceSquaredTo(candidate);
+            }
+            // Tiebreaker 1: If enemy paint counts are equal, check SRP proximity
+            else if (enemyPaintCount == bestEnemyPaintCount && enemyPaintCount > 0) {
+                int srpDistance = getDistanceToNearestSRP(candidate, enemySRPs);
+                
+                // If this location is closer to an SRP, it's better
+                if (srpDistance < bestSRPDistance) {
+                    bestTarget = candidate;
+                    bestEmptyTileCount = countEmptyTilesInAoE(rc, candidate);
+                    bestSRPDistance = srpDistance;
+                    bestDistanceToSplasher = myLoc.distanceSquaredTo(candidate);
+                }
+                // Tiebreaker 2: If SRP distances are also equal (or no SRPs), maximize empty tiles
+                else if (srpDistance == bestSRPDistance) {
+                    int emptyTileCount = countEmptyTilesInAoE(rc, candidate);
+                    if (emptyTileCount > bestEmptyTileCount) {
+                        bestTarget = candidate;
+                        bestEmptyTileCount = emptyTileCount;
+                        bestDistanceToSplasher = myLoc.distanceSquaredTo(candidate);
+                    }
+                }
+            }
+            // Threshold T case: When all candidates have 0 enemy paint, maximize expansion
+            else if (enemyPaintCount == bestEnemyPaintCount && enemyPaintCount == 0) {
+                int emptyTileCount = countEmptyTilesInAoE(rc, candidate);
+                int distanceToSplasher = myLoc.distanceSquaredTo(candidate);
+                
+                // Prioritize empty tile count
+                if (emptyTileCount > bestEmptyTileCount) {
+                    bestTarget = candidate;
+                    bestEmptyTileCount = emptyTileCount;
+                    bestDistanceToSplasher = distanceToSplasher;
+                }
+                // Tiebreaker: If empty tiles are equal, select closer target
+                else if (emptyTileCount == bestEmptyTileCount && distanceToSplasher < bestDistanceToSplasher) {
+                    bestTarget = candidate;
+                    bestDistanceToSplasher = distanceToSplasher;
                 }
             }
         }
@@ -90,26 +216,6 @@ public class SplasherFunctions {
         return bestTarget;
     }
 
-    /**
-     * Calculate the score for attacking a specific location (how many enemies in AoE)
-     */
-    public static int calculateAoEScore(RobotController rc, MapLocation target) throws GameActionException {
-        int score = 0;
-        RobotInfo[] nearbyEnemies = rc.senseNearbyRobots(target, SPLASHER_AOE_RADIUS_SQUARED, rc.getTeam().opponent());
-        
-        for (RobotInfo enemy : nearbyEnemies) {
-            // Prioritize towers
-            if (enemy.getType() == UnitType.LEVEL_ONE_PAINT_TOWER || 
-                enemy.getType() == UnitType.LEVEL_TWO_PAINT_TOWER || 
-                enemy.getType() == UnitType.LEVEL_THREE_PAINT_TOWER) {
-                score += 3; // Higher weight for towers
-            } else {
-                score += 1; // Regular weight for other units
-            }
-        }
-        
-        return score;
-    }
 
     /**
      * Check if we should attack the given target
