@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="Battlecode Cyclomatic Complexity Analysis"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 http://pmd.sourceforge.net/ruleset/2.0.0/ruleset.xsd">
+    
+    <description>
+        Ruleset for measuring Cyclomatic Complexity in the Battlecode project.
+        Reports methods with CC >= 10 and classes with total CC >= 80.
+    </description>
+    
+    <!-- Cyclomatic Complexity Rule -->
+    <rule ref="category/java/design.xml/CyclomaticComplexity">
+        <properties>
+            <property name="methodReportLevel" value="10"/>
+            <property name="classReportLevel" value="80"/>
+        </properties>
+    </rule>
+    
+</ruleset>
