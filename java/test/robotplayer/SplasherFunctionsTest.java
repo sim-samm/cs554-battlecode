@@ -254,5 +254,252 @@ public class SplasherFunctionsTest {
         assertEquals("Should select L_A (4 units from SRP) over L_B (10 units) when paint metrics are identical", 
                      L_A, result);
     }
+
+    /**
+     * Acceptance Test #1: Maximize Expansion When Disruption is Impossible (Core R9 Logic)
+     * 
+     * Verifies that when the disruption utility is zero (Threshold T is met), the logic
+     * switches to maximizing empty tile coverage within the full Area of Effect (r²=4).
+     * 
+     * Given: The Splasher is ready and has ≥50 paint. The local map contains only
+     * Allied or Empty tiles within r²=2 of all viable targets (i.e., disruption utility is 0).
+     * Two target locations exist:
+     * - Location L_A: Affects 25 empty tiles in the r²=4 AoE.
+     * - Location L_B: Affects 10 empty tiles in the r²=4 AoE.
+     * When: The Splasher's decision logic executes the targeting scan.
+     * Then: Location L_A is selected as the optimal attack target, confirming the priority
+     * shift to maximizing coverage (high saturation).
+     */
+    @Test
+    public void testFindBestAttackTarget_MaximizesExpansionWhenDisruptionImpossible() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock Splasher location and basic state
+        MapLocation splasherLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(splasherLoc);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getPaint()).thenReturn(100); // >= 50 for attack cost
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create two candidate attack locations within micro range (r²=8)
+        MapLocation L_A = new MapLocation(12, 10); // distance r²=4 from Splasher
+        MapLocation L_B = new MapLocation(11, 11);  // distance r²=2 from Splasher
+        
+        // Mock getAllLocationsWithinRadiusSquared to return candidate locations
+        // NOTE: L_B comes first to test that implementation properly compares empty tiles
+        // when threshold T is met. If implementation doesn't handle this, L_B will be selected incorrectly.
+        MapLocation[] candidateLocations = {L_B, L_A};
+        when(rc.getAllLocationsWithinRadiusSquared(eq(splasherLoc), eq(8))).thenReturn(candidateLocations);
+        
+        // Mock canAttack to return true for both locations
+        when(rc.canAttack(L_A)).thenReturn(true);
+        when(rc.canAttack(L_B)).thenReturn(true);
+        
+        // Mock senseNearbyMapInfos for L_A with r²=2: 0 enemy paint (only allied/empty tiles)
+        // Threshold T is met - no enemy paint in r²=2
+        MapInfo[] tiles_L_A_r2 = {
+            createMockMapInfo(new MapLocation(12, 10), PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(12, 9), PaintType.EMPTY),
+            createMockMapInfo(new MapLocation(11, 10), PaintType.ALLY_SECONDARY),
+            createMockMapInfo(new MapLocation(13, 10), PaintType.EMPTY)
+        };
+        when(rc.senseNearbyMapInfos(eq(L_A), eq(2))).thenReturn(tiles_L_A_r2);
+        
+        // Mock senseNearbyMapInfos for L_A with r²=4: 25 empty tiles
+        MapInfo[] tiles_L_A_r4 = new MapInfo[25];
+        for (int i = 0; i < 25; i++) {
+            tiles_L_A_r4[i] = createMockMapInfo(new MapLocation(12 + i % 5, 10 + i / 5), PaintType.EMPTY);
+        }
+        when(rc.senseNearbyMapInfos(eq(L_A), eq(4))).thenReturn(tiles_L_A_r4);
+        
+        // Mock senseNearbyMapInfos for L_B with r²=2: 0 enemy paint (only allied/empty tiles)
+        // Threshold T is met - no enemy paint in r²=2
+        MapInfo[] tiles_L_B_r2 = {
+            createMockMapInfo(new MapLocation(11, 11), PaintType.EMPTY),
+            createMockMapInfo(new MapLocation(10, 11), PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(11, 10), PaintType.EMPTY)
+        };
+        when(rc.senseNearbyMapInfos(eq(L_B), eq(2))).thenReturn(tiles_L_B_r2);
+        
+        // Mock senseNearbyMapInfos for L_B with r²=4: 10 empty tiles
+        MapInfo[] tiles_L_B_r4 = new MapInfo[10];
+        for (int i = 0; i < 10; i++) {
+            tiles_L_B_r4[i] = createMockMapInfo(new MapLocation(11 + i % 4, 11 + i / 4), PaintType.EMPTY);
+        }
+        when(rc.senseNearbyMapInfos(eq(L_B), eq(4))).thenReturn(tiles_L_B_r4);
+        
+        // Call the method
+        MapLocation result = SplasherFunctions.findBestAttackTarget(rc);
+        
+        // Verify L_A is selected (maximizes empty tiles when disruption is impossible)
+        assertEquals("Should select L_A with 25 empty tiles over L_B with 10 when threshold T is met (zero enemy paint)", 
+                     L_A, result);
+        
+        // Verify getAllLocationsWithinRadiusSquared was called
+        verify(rc, atLeastOnce()).getAllLocationsWithinRadiusSquared(eq(splasherLoc), eq(8));
+    }
+
+    /**
+     * Acceptance Test #2: Boundary Condition - Maintaining Disruption Priority (Threshold T Failure)
+     * 
+     * Verifies that if even a minimal high-utility target is present, the logic does not
+     * switch to maximizing empty tiles, thereby upholding the core r²=2 override priority (R2).
+     * 
+     * Given: The Splasher is ready to act. Two competing attack strategies are possible:
+     * - Location L_A (Expansion Focus): Achieves 0 enemy overrides in r²=2, but affects 30 empty tiles in r²=4.
+     * - Location L_B (Disruption Focus): Achieves 1 enemy override in r²=2, but affects only 5 empty tiles in r²=4.
+     * When: The Splasher's decision logic executes the targeting scan.
+     * Then: Location L_B is selected as the optimal attack target, confirming that the presence
+     * of any enemy paint in the critical r²=2 radius prevents the default expansion logic from taking over.
+     */
+    @Test
+    public void testFindBestAttackTarget_MaintainsDisruptionPriorityWhenThresholdNotMet() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock Splasher location and basic state
+        MapLocation splasherLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(splasherLoc);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getPaint()).thenReturn(100); // >= 50 for attack cost
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create two candidate attack locations within micro range (r²=8)
+        MapLocation L_A = new MapLocation(12, 10); // distance r²=4 from Splasher (expansion focus)
+        MapLocation L_B = new MapLocation(11, 11);  // distance r²=2 from Splasher (disruption focus)
+        
+        // Mock getAllLocationsWithinRadiusSquared to return candidate locations
+        // NOTE: L_A comes first to test that implementation correctly prioritizes
+        // disruption (L_B with 1 enemy paint) over expansion (L_A with 0 enemy paint but 30 empty tiles).
+        MapLocation[] candidateLocations = {L_A, L_B};
+        when(rc.getAllLocationsWithinRadiusSquared(eq(splasherLoc), eq(8))).thenReturn(candidateLocations);
+        
+        // Mock canAttack to return true for both locations
+        when(rc.canAttack(L_A)).thenReturn(true);
+        when(rc.canAttack(L_B)).thenReturn(true);
+        
+        // Mock senseNearbyMapInfos for L_A with r²=2: 0 enemy paint (threshold T would be met for L_A alone)
+        MapInfo[] tiles_L_A_r2 = {
+            createMockMapInfo(new MapLocation(12, 10), PaintType.EMPTY),
+            createMockMapInfo(new MapLocation(12, 9), PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(11, 10), PaintType.EMPTY)
+        };
+        when(rc.senseNearbyMapInfos(eq(L_A), eq(2))).thenReturn(tiles_L_A_r2);
+        
+        // Mock senseNearbyMapInfos for L_A with r²=4: 30 empty tiles (high expansion value)
+        MapInfo[] tiles_L_A_r4 = new MapInfo[30];
+        for (int i = 0; i < 30; i++) {
+            tiles_L_A_r4[i] = createMockMapInfo(new MapLocation(12 + i % 6, 10 + i / 6), PaintType.EMPTY);
+        }
+        when(rc.senseNearbyMapInfos(eq(L_A), eq(4))).thenReturn(tiles_L_A_r4);
+        
+        // Mock senseNearbyMapInfos for L_B with r²=2: 1 enemy paint (threshold T NOT met)
+        MapInfo[] tiles_L_B_r2 = {
+            createMockMapInfo(new MapLocation(11, 11), PaintType.ENEMY_PRIMARY) // 1 enemy paint
+        };
+        when(rc.senseNearbyMapInfos(eq(L_B), eq(2))).thenReturn(tiles_L_B_r2);
+        
+        // Mock senseNearbyMapInfos for L_B with r²=4: 5 empty tiles (low expansion value)
+        MapInfo[] tiles_L_B_r4 = new MapInfo[5];
+        for (int i = 0; i < 5; i++) {
+            tiles_L_B_r4[i] = createMockMapInfo(new MapLocation(11 + i % 3, 11 + i / 3), PaintType.EMPTY);
+        }
+        when(rc.senseNearbyMapInfos(eq(L_B), eq(4))).thenReturn(tiles_L_B_r4);
+        
+        // Call the method
+        MapLocation result = SplasherFunctions.findBestAttackTarget(rc);
+        
+        // Verify L_B is selected (disruption priority maintained, threshold T not met)
+        assertEquals("Should select L_B with 1 enemy paint override over L_A with 0 enemy paint but 30 empty tiles", 
+                     L_B, result);
+        
+        // Verify getAllLocationsWithinRadiusSquared was called
+        verify(rc, atLeastOnce()).getAllLocationsWithinRadiusSquared(eq(splasherLoc), eq(8));
+    }
+
+    /**
+     * Acceptance Test #3: Optimization Check - Selecting Closest Target for Expansion
+     * 
+     * Verifies the efficient selection of an expansion target in the case of a score tie,
+     * favoring the closest available area if the expansion utility score is equal.
+     * 
+     * Given: The Splasher is ready to act. The disruption utility is 0 (Threshold T is met).
+     * Two locations offer an identical maximum expansion utility score:
+     * - Location L_A: Affects 20 empty tiles in r²=4, located r²=4 units away.
+     * - Location L_B: Affects 20 empty tiles in r²=4, located r²=8 units away.
+     * When: The Splasher's decision logic executes the local scan and tiebreaker logic.
+     * Then: Location L_A is selected, prioritizing the closest target to maximize movement
+     * efficiency and Aggressive Pathfinding velocity (R4).
+     */
+    @Test
+    public void testFindBestAttackTarget_SelectsClosestTargetForExpansionTie() throws GameActionException {
+        // Create mock RobotController
+        RobotController rc = mock(RobotController.class);
+        
+        // Mock Splasher location and basic state
+        MapLocation splasherLoc = new MapLocation(10, 10);
+        when(rc.getLocation()).thenReturn(splasherLoc);
+        when(rc.isActionReady()).thenReturn(true);
+        when(rc.getPaint()).thenReturn(100); // >= 50 for attack cost
+        when(rc.getTeam()).thenReturn(Team.A);
+        
+        // Create two candidate attack locations with different distances from Splasher
+        // L_A at (12, 10): distance r²=4 from Splasher (10, 10)
+        // L_B at (12, 12): distance r²=8 from Splasher (10, 10)
+        MapLocation L_A = new MapLocation(12, 10); // distance r²=4 from Splasher
+        MapLocation L_B = new MapLocation(12, 12);  // distance r²=8 from Splasher
+        
+        // Mock getAllLocationsWithinRadiusSquared to return candidate locations
+        // NOTE: L_B comes first to test that implementation properly compares distance
+        // when expansion scores are tied and threshold T is met. If implementation doesn't
+        // handle this, L_B will be selected incorrectly.
+        MapLocation[] candidateLocations = {L_B, L_A};
+        when(rc.getAllLocationsWithinRadiusSquared(eq(splasherLoc), eq(8))).thenReturn(candidateLocations);
+        
+        // Mock canAttack to return true for both locations
+        when(rc.canAttack(L_A)).thenReturn(true);
+        when(rc.canAttack(L_B)).thenReturn(true);
+        
+        // Mock senseNearbyMapInfos for L_A with r²=2: 0 enemy paint (threshold T is met)
+        MapInfo[] tiles_L_A_r2 = {
+            createMockMapInfo(new MapLocation(12, 10), PaintType.EMPTY),
+            createMockMapInfo(new MapLocation(12, 9), PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(11, 10), PaintType.EMPTY)
+        };
+        when(rc.senseNearbyMapInfos(eq(L_A), eq(2))).thenReturn(tiles_L_A_r2);
+        
+        // Mock senseNearbyMapInfos for L_A with r²=4: 20 empty tiles
+        MapInfo[] tiles_L_A_r4 = new MapInfo[20];
+        for (int i = 0; i < 20; i++) {
+            tiles_L_A_r4[i] = createMockMapInfo(new MapLocation(12 + i % 5, 10 + i / 5), PaintType.EMPTY);
+        }
+        when(rc.senseNearbyMapInfos(eq(L_A), eq(4))).thenReturn(tiles_L_A_r4);
+        
+        // Mock senseNearbyMapInfos for L_B with r²=2: 0 enemy paint (threshold T is met)
+        MapInfo[] tiles_L_B_r2 = {
+            createMockMapInfo(new MapLocation(12, 12), PaintType.EMPTY),
+            createMockMapInfo(new MapLocation(11, 12), PaintType.ALLY_PRIMARY),
+            createMockMapInfo(new MapLocation(12, 11), PaintType.EMPTY)
+        };
+        when(rc.senseNearbyMapInfos(eq(L_B), eq(2))).thenReturn(tiles_L_B_r2);
+        
+        // Mock senseNearbyMapInfos for L_B with r²=4: 20 empty tiles (same as L_A)
+        MapInfo[] tiles_L_B_r4 = new MapInfo[20];
+        for (int i = 0; i < 20; i++) {
+            tiles_L_B_r4[i] = createMockMapInfo(new MapLocation(12 + i % 5, 12 + i / 5), PaintType.EMPTY);
+        }
+        when(rc.senseNearbyMapInfos(eq(L_B), eq(4))).thenReturn(tiles_L_B_r4);
+        
+        // Call the method
+        MapLocation result = SplasherFunctions.findBestAttackTarget(rc);
+        
+        // Verify L_A is selected (closest target when expansion scores are tied)
+        assertEquals("Should select L_A (r²=4 away) over L_B (r²=8 away) when expansion scores are equal and threshold T is met", 
+                     L_A, result);
+        
+        // Verify getAllLocationsWithinRadiusSquared was called
+        verify(rc, atLeastOnce()).getAllLocationsWithinRadiusSquared(eq(splasherLoc), eq(8));
+    }
 }
 
