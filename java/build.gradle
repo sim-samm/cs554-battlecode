@@ -36,6 +36,17 @@ sourceSets {
   }
 }
 
+//////// pmd configuration ////////
+apply plugin: 'pmd'
+
+pmd {
+    toolVersion = "7.18.0"
+    // Add rules later if needed
+    // ruleSetFiles = files("path/to/your/custom-pmd-ruleset.xml")
+    // ruleSets = []
+    // ignoreFailures = false
+}
+
 //////// JaCoCo configuration ////////
 apply plugin: 'jacoco'
 
