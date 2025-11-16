@@ -3,7 +3,9 @@ package robotplayer;
 // Battlecode stuff
 import battlecode.common.*;
 
-public class MopperFunctions {
+// this class is entirely for mopper related functions.
+// it inherits from RobotFunctions to get the bug zero movement function
+public class MopperFunctions extends RobotFunctions {
     static final int MOVEMENT_COOLDOWN_LIMIT = 10;
     static final int ATTACK_COOLDOWN_LIMIT = 10;
         /*

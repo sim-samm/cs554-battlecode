@@ -1400,17 +1400,11 @@ public static void runSoldier(RobotController rc) throws GameActionException {
 
         // rewritten movement logic
         if (enemyLoc == null && closestRuin == null) { // no enemy tile or ruin found
-            dir = directions[rng.nextInt(directions.length)];                                            // no enemy robot or enemy paint tile found in vision radius, move randomly
-            
-            MopperFunctions.moveTowardEnemyTile(rc, null, dir);    
+            MopperFunctions.attackNearestEnemy(rc, directions); // attack the nearest enemy
         } else if (enemyLoc != null && closestRuin == null) { // found enemy tile but no ruin
-            dir = rc.getLocation().directionTo(enemyLoc);                   // get the direction toward the enemy tile
-            MopperFunctions.attackEnemyTile(rc, enemyLoc);
-            MopperFunctions.moveTowardEnemyTile(rc, dir, null); 
+            MopperFunctions.moveToObjective(rc, enemyLoc, directions); // move toward the enemy
         } else if (enemyLoc == null && closestRuin != null) { // found ruin but no enemy tile
-            dir = rc.getLocation().directionTo(closestRuin);
-            MopperFunctions.attackEnemyTile(rc, closestRuin);
-            MopperFunctions.moveTowardEnemyTile(rc, dir, null);
+            MopperFunctions.moveToObjective(rc, closestRuin, directions); // move toward the closest ruin
         } else if (enemyLoc != null && closestRuin != null) { // found ruin and enemy tile.
             // pick the closer location
             int enemyDist = enemyLoc.distanceSquaredTo(rc.getLocation());
@@ -1418,23 +1412,16 @@ public static void runSoldier(RobotController rc) throws GameActionException {
 
             // choose the enemy tile if closer
             if (enemyDist < ruinDist) {
-                dir = rc.getLocation().directionTo(enemyLoc);
-                MopperFunctions.attackEnemyTile(rc, enemyLoc);
-                MopperFunctions.moveTowardEnemyTile(rc, dir, null);
+                MopperFunctions.moveToObjective(rc, enemyLoc, directions); // 
             } else if (ruinDist < enemyDist) { // choose the ruin if closer
-                dir = rc.getLocation().directionTo(closestRuin);
-                MopperFunctions.attackEnemyTile(rc, closestRuin);
-                MopperFunctions.moveTowardEnemyTile(rc, dir, null);
+                MopperFunctions.moveToObjective(rc, closestRuin, directions);
             } else { // both are at the same distance
                 // always move toward the enemy
-                dir = rc.getLocation().directionTo(enemyLoc);
-                MopperFunctions.attackEnemyTile(rc, enemyLoc);
-                MopperFunctions.moveTowardEnemyTile(rc, dir, null);
+                MopperFunctions.moveToObjective(rc, enemyLoc, directions);
             }
 
-            // move randomly after doing the above
-            dir = directions[rng.nextInt(directions.length)];                                            // no enemy robot or enemy paint tile found in vision radius, move randomly
-            MopperFunctions.moveTowardEnemyTile(rc, null, dir);  
+            // move/attack randomly after doing the above
+            MopperFunctions.attackNearestEnemy(rc, directions);
         }
 
         // We can also move our code into different methods or classes to better organize it!
