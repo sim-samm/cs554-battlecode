@@ -36,6 +36,16 @@ sourceSets {
   }
 }
 
+//////// pmd configuration ////////
+apply plugin: 'pmd'
+
+pmd {
+    toolVersion = "7.18.0"
+    ruleSetFiles = files("pmd-cyclomatic.xml")
+    ruleSets = []
+    ignoreFailures = true
+}
+
 //////// JaCoCo configuration ////////
 apply plugin: 'jacoco'
 
