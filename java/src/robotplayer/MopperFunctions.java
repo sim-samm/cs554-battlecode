@@ -3,7 +3,9 @@ package robotplayer;
 // Battlecode stuff
 import battlecode.common.*;
 
-public class MopperFunctions {
+// this class is entirely for mopper related functions.
+// it inherits from RobotFunctions to get the bug zero movement function
+public class MopperFunctions extends RobotFunctions {
     static final int MOVEMENT_COOLDOWN_LIMIT = 10;
     static final int ATTACK_COOLDOWN_LIMIT = 10;
         /*
@@ -53,6 +55,11 @@ public class MopperFunctions {
      * Move the mopper toward a tile with enemy paint or an enemy robot.
      * Move randomly if no enemies are found.
      * Ensure cooldown conditions are respected.
+     * 
+     * Parameters:
+     * - rc (RobotController)
+     * - dir (Direction): A non-random direction. Required if randomDir is null.
+     * - randomDir (Direction): A random direction. Required if dir is null.
      */
     public static void moveTowardEnemyTile(RobotController rc, Direction dir, Direction randomDir) throws GameActionException {
 
@@ -67,21 +74,100 @@ public class MopperFunctions {
         
         // check if movement is ready
         if (!rc.isMovementReady()) {
+            System.out.println("Mopper: Unable to move, movement is not ready");
             return;
         }
 
         // if direction is null, use a random direction
         // otherwise, use the specified direction
         if (dir == null) {
+            System.out.println("Mopper: No enemy found, moving randomly");
             moveTo = randomDir;
-        } else {
-            moveTo = dir;
+        } else { // 
+            System.out.println("Mopper: Moving in direction");
+                        
+            if (!rc.canMove(dir)) { // Ensure the mopper doesn't get stuck on ruins
+
+                // check alternate paths (left, right, reverse)
+                Direction leftDir = dir.rotateLeft();
+                Direction rightDir = dir.rotateRight();
+                Direction reverseDir = dir.opposite();
+
+                if (rc.canMove(leftDir)) { // move left
+                    moveTo = leftDir;
+                } else if (rc.canMove(rightDir)) { // move right
+                    moveTo = rightDir;
+                } else if (rc.canMove(reverseDir)) { // try moving in the opposite direction
+                    moveTo = reverseDir;
+                }
+            } else { // mopper can move in the original direction.
+                moveTo = dir;
+            }
         }
 
         // move if allowed
         if (rc.canMove(moveTo)) {
             rc.move(moveTo);
         }
+    }
+
+
+    // New function: Find the closest enemy ruin with tiles
+    // The plan is to have the mopper clear tiles around the ruin to prevent the enemy from completing towers
+    // on that ruin.
+    public static MapLocation findClosestRuinWithEnemyTiles(RobotController rc) throws GameActionException {
+        // sense nearby ruins in the vision radius
+        MapLocation[] ruins = rc.senseNearbyRuins(-1);
+        MapLocation closestRuin = null;
+
+        // find the closest ruin.
+        int closestRuinDistance = 1000000;
+
+        for (MapLocation ruin: ruins) {
+            // get distance
+            int dist = ruin.distanceSquaredTo(rc.getLocation());
+
+            if (dist < closestRuinDistance) {
+                closestRuinDistance = dist;
+                closestRuin = ruin;
+            }
+        }
+
+        // check adjacent tiles next to the ruin
+        if (closestRuin != null) {
+
+            MapInfo closestRuinInfo = rc.senseMapInfo(closestRuin);
+            closestRuinInfo.getPaint();
+    
+            MapLocation sLeft = closestRuin.translate(-1, 0);
+            MapLocation sRight = closestRuin.translate(1, 0);
+            MapLocation sUp = closestRuin.translate(0, 1);
+            MapLocation sDown = closestRuin.translate(0, -1);
+            MapLocation diagLeftUp = closestRuin.translate(-1, 1);
+            MapLocation diagLeftDown = closestRuin.translate(-1, -1);
+            MapLocation diagRightUp = closestRuin.translate(1, 1);
+            MapLocation diagRightDown = closestRuin.translate(1, -1);
+            MapLocation[] adjLocations = {sLeft, sRight, sUp, sDown, diagLeftUp, diagLeftDown, diagRightUp, diagRightDown};
+    
+            // find the tile that is close enough and within the direction of the robot.
+            for (MapLocation adjTile: adjLocations) {
+                
+                boolean isCloseEnough = adjTile.isWithinDistanceSquared(rc.getLocation(), 3);
+                if (isCloseEnough) {
+                    MapInfo adjTileInfo = rc.senseMapInfo(adjTile);
+                    PaintType adjTilePaint = adjTileInfo.getPaint();
+                    if (adjTilePaint.isEnemy()) {
+                        return adjTile;
+                    }
+                } else {
+                    return null;
+                }
+            }
+        }
+
+        // at this point, we know the closest ruin with enemy tiles.
+        // 
+        return null;
     }
 
     /*
@@ -148,8 +234,8 @@ public class MopperFunctions {
                     towers.getType() == UnitType.LEVEL_THREE_PAINT_TOWER) {
                     // check if paint can be moved to the robot
                     // TODO: adjust paint amount to transfer
-                    if (rc.canTransferPaint(towers.getLocation(), -100)) {
-                        rc.transferPaint(towers.getLocation(), -100);
+                    if (rc.canTransferPaint(towers.getLocation(), -50)) {
+                        rc.transferPaint(towers.getLocation(), -50);
                         System.out.println("Tower refilling robot with 100 paint");
                         break;
                     }
@@ -164,6 +250,8 @@ public class MopperFunctions {
     /*
      * Mopper: Transfer paint to a given ally robot
      * Moppers have a paint capacity of 100
+     * 
+     * TODO - make this function work for towers
      * 
      */
     public static void transferPaintToAlly(RobotController rc) throws GameActionException {
@@ -212,6 +300,24 @@ public class MopperFunctions {
                     if (allyPaintAmount < (0.5 * totalPaintAmount)) {
                         System.out.println("Transferring paint to ally");
                         rc.transferPaint(loc, paint_to_transfer);
+                        break;
+                    }
+                }
+            }
+
+            // if the mopper can transfer paint to a tower, it will do so
+            // for now, this applies to paint towers
+            if (
+                allyType == UnitType.LEVEL_ONE_PAINT_TOWER || 
+                allyType == UnitType.LEVEL_TWO_PAINT_TOWER || 
+                allyType == UnitType.LEVEL_THREE_PAINT_TOWER) {
+                int paint_to_transfer = 50;
+                if (rc.canTransferPaint(loc, paint_to_transfer)) {
+                    if (allyPaintAmount < (0.5 * totalPaintAmount)) {
+                        System.out.println("Transferring paint to tower");
+                        rc.transferPaint(loc, paint_to_transfer);
+                        break;
+                    } else {
                         break;
                     }
                 }
