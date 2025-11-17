@@ -1035,6 +1035,45 @@ public class SoldierFunctions {
     private static final String TOWER_CATEGORY_UNKNOWN = "UNKNOWN";
 
     /**
+     * Helper function: isMoneyTower
+     * Checks if a UnitType is any level of Money tower.
+     * 
+     * @param towerType The UnitType to check
+     * @return true if type is any Money tower (LEVEL_ONE, LEVEL_TWO, or LEVEL_THREE), false otherwise
+     */
+    public static boolean isMoneyTower(UnitType towerType) {
+        return towerType == UnitType.LEVEL_ONE_MONEY_TOWER ||
+               towerType == UnitType.LEVEL_TWO_MONEY_TOWER ||
+               towerType == UnitType.LEVEL_THREE_MONEY_TOWER;
+    }
+
+    /**
+     * Helper function: isPaintTower
+     * Checks if a UnitType is any level of Paint tower.
+     * 
+     * @param towerType The UnitType to check
+     * @return true if type is any Paint tower (LEVEL_ONE, LEVEL_TWO, or LEVEL_THREE), false otherwise
+     */
+    public static boolean isPaintTower(UnitType towerType) {
+        return towerType == UnitType.LEVEL_ONE_PAINT_TOWER ||
+               towerType == UnitType.LEVEL_TWO_PAINT_TOWER ||
+               towerType == UnitType.LEVEL_THREE_PAINT_TOWER;
+    }
+
+    /**
+     * Helper function: isDefenseTower
+     * Checks if a UnitType is any level of Defense tower.
+     * 
+     * @param towerType The UnitType to check
+     * @return true if type is any Defense tower (LEVEL_ONE, LEVEL_TWO, or LEVEL_THREE), false otherwise
+     */
+    public static boolean isDefenseTower(UnitType towerType) {
+        return towerType == UnitType.LEVEL_ONE_DEFENSE_TOWER ||
+               towerType == UnitType.LEVEL_TWO_DEFENSE_TOWER ||
+               towerType == UnitType.LEVEL_THREE_DEFENSE_TOWER;
+    }
+
+    /**
      * Helper function: getTowerCategory
      * Determines the category (MONEY, PAINT, DEFENSE) of a tower type.
      * 
@@ -1042,19 +1081,13 @@ public class SoldierFunctions {
      * @return Category string (MONEY, PAINT, DEFENSE, or UNKNOWN)
      */
     private static String getTowerCategory(UnitType towerType) {
-        if (towerType == UnitType.LEVEL_ONE_MONEY_TOWER || 
-            towerType == UnitType.LEVEL_TWO_MONEY_TOWER || 
-            towerType == UnitType.LEVEL_THREE_MONEY_TOWER) {
+        if (isMoneyTower(towerType)) {
             return TOWER_CATEGORY_MONEY;
         }
-        if (towerType == UnitType.LEVEL_ONE_PAINT_TOWER || 
-            towerType == UnitType.LEVEL_TWO_PAINT_TOWER || 
-            towerType == UnitType.LEVEL_THREE_PAINT_TOWER) {
+        if (isPaintTower(towerType)) {
             return TOWER_CATEGORY_PAINT;
         }
-        if (towerType == UnitType.LEVEL_ONE_DEFENSE_TOWER || 
-            towerType == UnitType.LEVEL_TWO_DEFENSE_TOWER || 
-            towerType == UnitType.LEVEL_THREE_DEFENSE_TOWER) {
+        if (isDefenseTower(towerType)) {
             return TOWER_CATEGORY_DEFENSE;
         }
         return TOWER_CATEGORY_UNKNOWN;
