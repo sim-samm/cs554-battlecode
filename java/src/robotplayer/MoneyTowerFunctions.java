@@ -2,6 +2,15 @@ package robotplayer;
 
 import battlecode.common.*;
 
+
+/*
+
+// To DO LIST: FIX the Money Tower
+// wait for several rounds at the start stage, then
+// upgraded the Money tower, (since we already have a lot of money),
+// we do not need to wait for all ruins to get occupied then upgraded the tower.
+//
+*/
 public class MoneyTowerFunctions {
     // Chip generation by level [Level1, Level2, Level3] - for indicator only
     private static final int[] CHIPS_PER_TURN = {20, 30, 40};
@@ -11,10 +20,13 @@ public class MoneyTowerFunctions {
 
     /**
      * Main execution method for money tower turns.
-     * Handles indicators and saving logic (chip gen is passive).
-     * Should be called by RobotPlayer each turn.
+     *  Handles indicator/saving/upgrade logic. 
+     *  Soldiers/swappers decide which towers to build.
+     *  Should be called by RobotPlayer each turn.
+     *  Money Tower upgrades are attempted aggressively, not dependent on all ruins being occupied
      */
-    public static void runMoneyTower(RobotController rc, boolean allRuinsClaimed, boolean receivedSaveSignal) throws GameActionException {
+
+    public static void runMoneyTower(RobotController rc, boolean receivedSaveSignal) throws GameActionException {
         int level = getTowerLevel(rc);
 
         // If received a save-chips signal, enter saving mode for 30 turns
@@ -29,8 +41,8 @@ public class MoneyTowerFunctions {
 
         updateIndicator(rc, level);
 
-        // Attempt upgrade only if all ruins claimed, not in save mode, and enough chips
-        if (allRuinsClaimed && savingTurns == 0) {
+        // Upgrade whenever possible unless in saving mode
+        if (savingTurns == 0) {
             attemptUpgrade(rc);
         }
     }
@@ -46,7 +58,7 @@ public class MoneyTowerFunctions {
     }
 
     /**
-     * Updates indicator string with level, chip output, upgrade/saving status.
+     * Updates indicator string with level, chips/turn, saving state.
      */
     private static void updateIndicator(RobotController rc, int level) {
         StringBuilder indicator = new StringBuilder("Money Tower L");
@@ -59,22 +71,18 @@ public class MoneyTowerFunctions {
     }
 
     /**
-     * Upgrade the tower if out of ruins, not saving, and enough chips. Called from runMoneyTower().
+     * Attempts to upgrade the tower immediately if allowed and not at max level.
+     * No checks for chip count or ruin occupancy needed. Chip supply assumed ample.
      */
     private static void attemptUpgrade(RobotController rc) throws GameActionException {
         int level = getTowerLevel(rc);
         MapLocation myLoc = rc.getLocation();
-        int upgradeCost = 0;
-        if (level == 1) upgradeCost = 2500;
-        if (level == 2) upgradeCost = 5000;
-        // Only try upgrade if not max level, enough chips, and can upgrade
-        if (level < 3 && rc.getChips() >= upgradeCost && rc.canUpgradeTower(myLoc)) {
-
+        // Only try upgrade if below max level and upgrade API allows
+        if (level < 3 && rc.canUpgradeTower(myLoc)) {
             rc.upgradeTower(myLoc);
-            rc.setIndicatorString("Money Tower Upgraded to L" + (level+1));
+            rc.setIndicatorString("Money Tower Upgraded to L" + (level + 1));
             System.out.println("Upgraded Money Tower at " + myLoc);
-
-    }
+        }
         
 }
 }
