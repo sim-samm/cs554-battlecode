@@ -14,6 +14,64 @@ public class SoldierFunctions {
      * The 
      */
 
+    /**
+     * Helper function: attemptEvasionMove
+     * Attempts to move in an evasion direction (left or right rotation) when direct movement is blocked.
+     * 
+     * @param rc The RobotController instance
+     * @param goalDirection The desired direction toward the target
+     * @return true if an evasion move was executed, false otherwise
+     */
+    private static boolean attemptEvasionMove(RobotController rc, Direction goalDirection) throws GameActionException {
+        // Try left rotation first (45 degrees left)
+        Direction evasionDir = goalDirection.rotateLeft();
+        if (rc.canMove(evasionDir)) {
+            System.out.println("Obstacle detected. Executing one-step evasion in direction: " + evasionDir);
+            rc.move(evasionDir);
+            return true;
+        }
+        
+        // If left rotation is blocked, try right rotation (45 degrees right)
+        evasionDir = goalDirection.rotateRight();
+        if (rc.canMove(evasionDir)) {
+            System.out.println("Obstacle detected. Executing one-step evasion in direction: " + evasionDir);
+            rc.move(evasionDir);
+            return true;
+        }
+        
+        return false; // No evasion move possible
+    }
+
+    /**
+     * Helper function: findBestAlternativeDirection
+     * Finds the best alternative direction when direct movement and evasion are blocked.
+     * 
+     * @param rc The RobotController instance
+     * @param currentLoc Current location of the robot
+     * @param target Target location
+     * @param directions Array of all possible directions
+     * @return Best direction to move, or null if no valid direction found
+     */
+    private static Direction findBestAlternativeDirection(RobotController rc, MapLocation currentLoc, MapLocation target, Direction[] directions) {
+        int bestDist = currentLoc.distanceSquaredTo(target);
+        Direction bestDir = null;
+        
+        for (Direction altDir : directions) {
+            if (!rc.canMove(altDir)) {
+                continue;
+            }
+            
+            MapLocation nextLoc = currentLoc.add(altDir);
+            int dist = nextLoc.distanceSquaredTo(target);
+            if (dist < bestDist) {
+                bestDist = dist;
+                bestDir = altDir;
+            }
+        }
+        
+        return bestDir;
+    }
+
     /** New Soldier Function 1: moveToObjective
      * The purpose for this function is let the soldier robot to make smart move toward to target
      * instead of doing a random movement.
@@ -30,69 +88,35 @@ public class SoldierFunctions {
         }
         
         MapLocation currentLoc = rc.getLocation();
-        // begin of test
         System.out.println("moveToObjective called. Current: " + currentLoc + ", Target: " + target);
-        //end of test
         
         // Precondition: Already at the target location
         if (currentLoc.equals(target)) {
-            //start test
             System.out.println("Already at target location: " + target);
-            //end test
             return;
         }
         
         // Step 1 & 2: Attempt to move directly toward the target (D_Goal)
-        Direction dir = currentLoc.directionTo(target); 
-        if (rc.canMove(dir)) {
-            // Moving directly toward target in direction: D_Goal
-            System.out.println("Moving directly toward target in direction: " + dir);
-            rc.move(dir);
+        Direction goalDirection = currentLoc.directionTo(target); 
+        if (rc.canMove(goalDirection)) {
+            System.out.println("Moving directly toward target in direction: " + goalDirection);
+            rc.move(goalDirection);
             return;
         }
         
-        // Step 2: System confirms D_Goal movement is blocked
-        // Step 3: Initiate obstacle evasion by checking an adjacent direction (D_Evasion)
-        // Rotate 45 degrees left to find adjacent evasion direction
-        Direction evasionDir = dir.rotateLeft();
-        
-        // Step 4: Check if D_Evasion movement is possible
-        if (rc.canMove(evasionDir)) {
-            // Step 5: Execute the evasion move
-            System.out.println("Obstacle detected. Executing one-step evasion in direction: " + evasionDir);
-            rc.move(evasionDir);
-            // Step 6: Movement executed and cooldown applied by Battlecode engine
-            // Step 7: Next turn will re-attempt D_Goal (natural flow - moveToObjective called each turn)
-            return;
+        // Step 3: Attempt evasion move (left or right rotation)
+        if (attemptEvasionMove(rc, goalDirection)) {
+            return; // Evasion move executed successfully
         }
         
-        // If left rotation is blocked, try right rotation (45 degrees right)
-        evasionDir = dir.rotateRight();
-        if (rc.canMove(evasionDir)) {
-            System.out.println("Obstacle detected. Executing one-step evasion in direction: " + evasionDir);
-            rc.move(evasionDir);
-            return;
-        }
-        
-        // If both adjacent directions are blocked, fall back to best alternative direction
-        // This handles edge cases where immediate evasion isn't possible
-        int bestDist = currentLoc.distanceSquaredTo(target);
-        Direction bestDir = null;
-        for (Direction altDir : directions) {
-            MapLocation nextLoc = currentLoc.add(altDir);
-            int dist = nextLoc.distanceSquaredTo(target);
-            if (rc.canMove(altDir) && dist < bestDist) {
-                bestDist = dist;
-                bestDir = altDir;
-            }
-        }
+        // Step 4: Fall back to best alternative direction
+        Direction bestDir = findBestAlternativeDirection(rc, currentLoc, target, directions);
         if (bestDir != null) {
             System.out.println("Both adjacent directions blocked. Moving in best alternative direction: " + bestDir);
             rc.move(bestDir);
         } else {
             System.out.println("No valid move found this turn.");
         }
-        // If no move is possible, do nothing this turn
     }
 
     /**
@@ -464,18 +488,88 @@ public class SoldierFunctions {
      * @param rc The RobotController instance
      * @param messageValue The message value encoding the tower count (6000-8999 range)
      */
-    public static void broadcastTowerCountUpdate(RobotController rc, int messageValue) throws GameActionException {
-        // Determine tower type from message value for logging
-        String towerType = "UNKNOWN";
-        if (messageValue >= 6000 && messageValue < 7000) {
-            towerType = "MONEY";
-        } else if (messageValue >= 7000 && messageValue < 8000) {
-            towerType = "PAINT";
-        } else if (messageValue >= 8000 && messageValue < 9000) {
-            towerType = "DEFENSE";
+    /**
+     * Message value constants for tower count updates.
+     */
+    private static final int MONEY_TOWER_MESSAGE_BASE = 6000;
+    private static final int PAINT_TOWER_MESSAGE_BASE = 7000;
+    private static final int DEFENSE_TOWER_MESSAGE_BASE = 8000;
+    private static final int MESSAGE_VALUE_RANGE = 1000;
+
+    /**
+     * Helper function: getTowerTypeFromMessageValue
+     * Determines the tower type string from a message value.
+     * 
+     * @param messageValue The message value (6000-8999 range)
+     * @return Tower type string (MONEY, PAINT, DEFENSE, or UNKNOWN)
+     */
+    private static String getTowerTypeFromMessageValue(int messageValue) {
+        if (messageValue >= MONEY_TOWER_MESSAGE_BASE && messageValue < PAINT_TOWER_MESSAGE_BASE) {
+            return TOWER_CATEGORY_MONEY;
         }
+        if (messageValue >= PAINT_TOWER_MESSAGE_BASE && messageValue < DEFENSE_TOWER_MESSAGE_BASE) {
+            return TOWER_CATEGORY_PAINT;
+        }
+        if (messageValue >= DEFENSE_TOWER_MESSAGE_BASE && messageValue < DEFENSE_TOWER_MESSAGE_BASE + MESSAGE_VALUE_RANGE) {
+            return TOWER_CATEGORY_DEFENSE;
+        }
+        return TOWER_CATEGORY_UNKNOWN;
+    }
+
+    /**
+     * Helper function: logTowerCountUpdateResult
+     * Logs the result of a tower count update broadcast.
+     * 
+     * @param soldierLoc The location of the soldier
+     * @param towerType The tower type string
+     * @param messagesSent Number of messages successfully sent
+     * @param totalTowersFound Total number of towers found
+     */
+    private static void logTowerCountUpdateResult(MapLocation soldierLoc, String towerType, int messagesSent, int totalTowersFound) {
+        if (messagesSent > 0) {
+            System.out.println("[TOWER_COUNT_UPDATE] Soldier at " + soldierLoc + " sent " + towerType + " Tower count update to " + messagesSent + "/" + totalTowersFound + " tower(s)");
+        } else {
+            if (totalTowersFound == 0) {
+                System.out.println("[TOWER_COUNT_UPDATE] Soldier at " + soldierLoc + " found NO towers nearby to send " + towerType + " Tower count update");
+            } else {
+                System.out.println("[TOWER_COUNT_UPDATE] Soldier at " + soldierLoc + " found " + totalTowersFound + " tower(s) but could not send " + towerType + " Tower count update to any");
+            }
+        }
+    }
+
+    /**
+     * Helper function: sendTowerCountMessageToTower
+     * Sends a tower count update message to a single tower with detailed logging.
+     * 
+     * @param rc The RobotController instance
+     * @param towerLoc The location of the tower
+     * @param towerID The ID of the tower
+     * @param messageValue The message value to send
+     * @param towerType The tower type string for logging
+     * @param soldierID The ID of the soldier
+     * @param soldierLoc The location of the soldier
+     * @return true if message was sent successfully, false otherwise
+     */
+    private static boolean sendTowerCountMessageToTower(RobotController rc, MapLocation towerLoc, int towerID, int messageValue, String towerType, int soldierID, MapLocation soldierLoc) throws GameActionException {
+        if (rc.canSendMessage(towerLoc, messageValue)) {
+            int bytecodeBefore = Clock.getBytecodeNum();
+            rc.sendMessage(towerLoc, messageValue);
+            int bytecodeAfter = Clock.getBytecodeNum();
+            int bytecodeUsed = bytecodeAfter - bytecodeBefore;
+            int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+            System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " at " + soldierLoc + " sent " + towerType + " Tower count update (value: " + messageValue + ") to Tower #" + towerID + " at " + towerLoc + " - Bytecode: " + bytecodeAfter + "/" + bytecodeLimit + " (used: " + bytecodeUsed + ")");
+            return true;
+        } else {
+            int bytecodeAtCheck = Clock.getBytecodeNum();
+            int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+            System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " at " + soldierLoc + " cannot send " + towerType + " Tower count update (value: " + messageValue + ") to Tower #" + towerID + " at " + towerLoc + " (canSendMessage=false) - Bytecode: " + bytecodeAtCheck + "/" + bytecodeLimit);
+            return false;
+        }
+    }
+
+    public static void broadcastTowerCountUpdate(RobotController rc, int messageValue) throws GameActionException {
+        String towerType = getTowerTypeFromMessageValue(messageValue);
         
-        // Use custom logging for tower count updates (includes tower type in log)
         RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
         if (nearbyRobots == null) {
             return;
@@ -487,35 +581,15 @@ public class SoldierFunctions {
         
         for (RobotInfo robot : nearbyRobots) {
             if (isTowerType(robot.type)) {
-                MapLocation towerLoc = robot.location;
-                int towerID = robot.getID();
-                if (rc.canSendMessage(towerLoc, messageValue)) {
-                    int bytecodeBefore = Clock.getBytecodeNum();
-                    rc.sendMessage(towerLoc, messageValue);
-                    int bytecodeAfter = Clock.getBytecodeNum();
-                    int bytecodeUsed = bytecodeAfter - bytecodeBefore;
-                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
-                    System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " at " + soldierLoc + " sent " + towerType + " Tower count update (value: " + messageValue + ") to Tower #" + towerID + " at " + towerLoc + " - Bytecode: " + bytecodeAfter + "/" + bytecodeLimit + " (used: " + bytecodeUsed + ")");
+                boolean sent = sendTowerCountMessageToTower(rc, robot.location, robot.getID(), messageValue, towerType, soldierID, soldierLoc);
+                if (sent) {
                     messagesSent++;
-                } else {
-                    int bytecodeAtCheck = Clock.getBytecodeNum();
-                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
-                    System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " at " + soldierLoc + " cannot send " + towerType + " Tower count update (value: " + messageValue + ") to Tower #" + towerID + " at " + towerLoc + " (canSendMessage=false) - Bytecode: " + bytecodeAtCheck + "/" + bytecodeLimit);
                 }
             }
         }
         
         int totalTowersFound = countTowersInArray(nearbyRobots);
-        
-        if (messagesSent > 0) {
-            System.out.println("[TOWER_COUNT_UPDATE] Soldier at " + soldierLoc + " sent " + towerType + " Tower count update to " + messagesSent + "/" + totalTowersFound + " tower(s)");
-        } else {
-            if (totalTowersFound == 0) {
-                System.out.println("[TOWER_COUNT_UPDATE] Soldier at " + soldierLoc + " found NO towers nearby to send " + towerType + " Tower count update");
-            } else {
-                System.out.println("[TOWER_COUNT_UPDATE] Soldier at " + soldierLoc + " found " + totalTowersFound + " tower(s) but could not send " + towerType + " Tower count update to any");
-            }
-        }
+        logTowerCountUpdateResult(soldierLoc, towerType, messagesSent, totalTowersFound);
     }
 
     /** New Soldier Function 7: isPaintingComplete
@@ -953,6 +1027,94 @@ public class SoldierFunctions {
     }
 
     /**
+     * Enum-like constants for tower categories.
+     */
+    private static final String TOWER_CATEGORY_MONEY = "MONEY";
+    private static final String TOWER_CATEGORY_PAINT = "PAINT";
+    private static final String TOWER_CATEGORY_DEFENSE = "DEFENSE";
+    private static final String TOWER_CATEGORY_UNKNOWN = "UNKNOWN";
+
+    /**
+     * Helper function: getTowerCategory
+     * Determines the category (MONEY, PAINT, DEFENSE) of a tower type.
+     * 
+     * @param towerType The UnitType to categorize
+     * @return Category string (MONEY, PAINT, DEFENSE, or UNKNOWN)
+     */
+    private static String getTowerCategory(UnitType towerType) {
+        if (towerType == UnitType.LEVEL_ONE_MONEY_TOWER || 
+            towerType == UnitType.LEVEL_TWO_MONEY_TOWER || 
+            towerType == UnitType.LEVEL_THREE_MONEY_TOWER) {
+            return TOWER_CATEGORY_MONEY;
+        }
+        if (towerType == UnitType.LEVEL_ONE_PAINT_TOWER || 
+            towerType == UnitType.LEVEL_TWO_PAINT_TOWER || 
+            towerType == UnitType.LEVEL_THREE_PAINT_TOWER) {
+            return TOWER_CATEGORY_PAINT;
+        }
+        if (towerType == UnitType.LEVEL_ONE_DEFENSE_TOWER || 
+            towerType == UnitType.LEVEL_TWO_DEFENSE_TOWER || 
+            towerType == UnitType.LEVEL_THREE_DEFENSE_TOWER) {
+            return TOWER_CATEGORY_DEFENSE;
+        }
+        return TOWER_CATEGORY_UNKNOWN;
+    }
+
+    /**
+     * Helper function: updateMoneyTowerCount
+     * Updates the global money tower count and returns the message value.
+     * 
+     * @return Message value (6000 + updated count) or -1 if update failed
+     */
+    private static int updateMoneyTowerCount() {
+        int currentMoneyCount = RobotPlayer.getGlobalMoneyTowerCount();
+        RobotPlayer.globalMoneyTowerCount = (currentMoneyCount >= 0 ? currentMoneyCount : 0) + 1;
+        return 6000 + RobotPlayer.getGlobalMoneyTowerCount();
+    }
+
+    /**
+     * Helper function: updatePaintTowerCount
+     * Updates the global paint tower count and returns the message value.
+     * 
+     * @return Message value (7000 + updated count) or -1 if update failed
+     */
+    private static int updatePaintTowerCount() {
+        int currentPaintCount = RobotPlayer.getGlobalPaintTowerCount();
+        RobotPlayer.globalPaintTowerCount = (currentPaintCount >= 0 ? currentPaintCount : 0) + 1;
+        return 7000 + RobotPlayer.getGlobalPaintTowerCount();
+    }
+
+    /**
+     * Helper function: updateDefenseTowerCount
+     * Updates the global defense tower count and returns the message value.
+     * 
+     * @return Message value (8000 + updated count) or -1 if update failed
+     */
+    private static int updateDefenseTowerCount() {
+        int currentDefenseCount = RobotPlayer.getGlobalDefenseTowerCount();
+        RobotPlayer.globalDefenseTowerCount = (currentDefenseCount >= 0 ? currentDefenseCount : 0) + 1;
+        return 8000 + RobotPlayer.getGlobalDefenseTowerCount();
+    }
+
+    /**
+     * Helper function: broadcastTowerCountUpdateSafely
+     * Safely broadcasts a tower count update message with error handling.
+     * 
+     * @param rc The RobotController instance
+     * @param messageValue The message value to broadcast
+     * @param soldierID The ID of the soldier for logging
+     * @param priorityTower The type of tower that was built
+     */
+    private static void broadcastTowerCountUpdateSafely(RobotController rc, int messageValue, int soldierID, UnitType priorityTower) throws GameActionException {
+        try {
+            broadcastTowerCountUpdate(rc, messageValue);
+            System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " broadcasted tower count update (value: " + messageValue + ") after building " + priorityTower);
+        } catch (Exception e) {
+            System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " failed to broadcast tower count update: " + e.getMessage());
+        }
+    }
+
+    /**
      * Helper function: updateTowerCounts
      * Updates global tower counts and broadcasts count update message.
      * 
@@ -961,40 +1123,21 @@ public class SoldierFunctions {
      * @param soldierID The ID of the soldier for logging
      */
     private static void updateTowerCounts(RobotController rc, UnitType priorityTower, int soldierID) throws GameActionException {
+        String category = getTowerCategory(priorityTower);
         int towerCountMessageValue = -1;
         
-        if (priorityTower == UnitType.LEVEL_ONE_MONEY_TOWER || 
-            priorityTower == UnitType.LEVEL_TWO_MONEY_TOWER || 
-            priorityTower == UnitType.LEVEL_THREE_MONEY_TOWER) {
-            int currentMoneyCount = RobotPlayer.getGlobalMoneyTowerCount();
-            RobotPlayer.globalMoneyTowerCount = (currentMoneyCount >= 0 ? currentMoneyCount : 0) + 1;
-            // Calculate message value: 6000 + updated count
-            towerCountMessageValue = 6000 + RobotPlayer.getGlobalMoneyTowerCount();
-        } else if (priorityTower == UnitType.LEVEL_ONE_PAINT_TOWER || 
-                  priorityTower == UnitType.LEVEL_TWO_PAINT_TOWER || 
-                  priorityTower == UnitType.LEVEL_THREE_PAINT_TOWER) {
-            int currentPaintCount = RobotPlayer.getGlobalPaintTowerCount();
-            RobotPlayer.globalPaintTowerCount = (currentPaintCount >= 0 ? currentPaintCount : 0) + 1;
-            // Calculate message value: 7000 + updated count
-            towerCountMessageValue = 7000 + RobotPlayer.getGlobalPaintTowerCount();
-        } else if (priorityTower == UnitType.LEVEL_ONE_DEFENSE_TOWER || 
-                  priorityTower == UnitType.LEVEL_TWO_DEFENSE_TOWER || 
-                  priorityTower == UnitType.LEVEL_THREE_DEFENSE_TOWER) {
-            int currentDefenseCount = RobotPlayer.getGlobalDefenseTowerCount();
-            RobotPlayer.globalDefenseTowerCount = (currentDefenseCount >= 0 ? currentDefenseCount : 0) + 1;
-            // Calculate message value: 8000 + updated count
-            towerCountMessageValue = 8000 + RobotPlayer.getGlobalDefenseTowerCount();
+        if (category.equals(TOWER_CATEGORY_MONEY)) {
+            towerCountMessageValue = updateMoneyTowerCount();
+        } else if (category.equals(TOWER_CATEGORY_PAINT)) {
+            towerCountMessageValue = updatePaintTowerCount();
+        } else if (category.equals(TOWER_CATEGORY_DEFENSE)) {
+            towerCountMessageValue = updateDefenseTowerCount();
         }
         
         // Broadcast tower count update to nearby towers immediately after updating counts
         // This ensures towers receive the updated count and can rebroadcast to all towers
         if (towerCountMessageValue >= 6000 && towerCountMessageValue < 9000) {
-            try {
-                broadcastTowerCountUpdate(rc, towerCountMessageValue);
-                System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " broadcasted tower count update (value: " + towerCountMessageValue + ") after building " + priorityTower);
-            } catch (Exception e) {
-                System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " failed to broadcast tower count update: " + e.getMessage());
-            }
+            broadcastTowerCountUpdateSafely(rc, towerCountMessageValue, soldierID, priorityTower);
         }
     }
 
