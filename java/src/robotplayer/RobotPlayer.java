@@ -126,6 +126,33 @@ public class RobotPlayer {
     }
 
     /**
+     * Set the global Money Tower count.
+     * Used by SoldierTowerCountManager to update counts after tower completion.
+     * @param count The new count value
+     */
+    public static void setGlobalMoneyTowerCount(int count) {
+        globalMoneyTowerCount = count;
+    }
+
+    /**
+     * Set the global Paint Tower count.
+     * Used by SoldierTowerCountManager to update counts after tower completion.
+     * @param count The new count value
+     */
+    public static void setGlobalPaintTowerCount(int count) {
+        globalPaintTowerCount = count;
+    }
+
+    /**
+     * Set the global Defense Tower count.
+     * Used by SoldierTowerCountManager to update counts after tower completion.
+     * @param count The new count value
+     */
+    public static void setGlobalDefenseTowerCount(int count) {
+        globalDefenseTowerCount = count;
+    }
+
+    /**
      * Mopper utility quota - minimum number of Moppers to maintain for cleanup and paint transfer.
      * Moppers should only be built if count falls below this threshold.
      */
