@@ -1480,9 +1480,12 @@ public static void runSoldier(RobotController rc) throws GameActionException {
         // Update team communication
         SplasherFunctions.updateTeamCommunication(rc);
         
-        // Find and attack the best target
+        // Find and attack the best target - only if it's actually worth it
+	// i.e. it's not just painting our existing paint/territory
         MapLocation bestTarget = SplasherFunctions.findBestAttackTarget(rc);
-        if (bestTarget != null && SplasherFunctions.shouldAttack(rc, bestTarget)) {
+        if (bestTarget != null 
+	    && SplasherFunctions.shouldAttack(rc, bestTarget)
+	    && SplasherFunctions.isWorthAttacking(rc, bestTarget)) {	//New check added
             rc.attack(bestTarget);
             System.out.println("Splasher attacked target at " + bestTarget);
         }

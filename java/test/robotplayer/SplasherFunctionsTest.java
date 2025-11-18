@@ -501,5 +501,42 @@ public class SplasherFunctionsTest {
         // Verify getAllLocationsWithinRadiusSquared was called
         verify(rc, atLeastOnce()).getAllLocationsWithinRadiusSquared(eq(splasherLoc), eq(8));
     }
-}
 
+
+    @Test
+    public void testIsWorthAttacking_SkipsWhenAllTilesAllied() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        MapLocation target = new MapLocation(10,10);
+
+        // Mock 9 tiles in r²=4, all allied primary/secondary and one wall
+        MapInfo[] tiles = new MapInfo[9];
+        for (int i = 0; i < 8; i++) {
+            tiles[i] = createMockMapInfo(new MapLocation(9+i%3,9+i/3),
+                                         i%2==0 ? PaintType.ALLY_PRIMARY : PaintType.ALLY_SECONDARY);
+        }
+        tiles[8] = mock(MapInfo.class);
+        when(tiles[8].getPaint()).thenReturn(PaintType.EMPTY);
+        when(tiles[8].isWall()).thenReturn(true); // wall → ignored
+
+        when(rc.senseNearbyMapInfos(eq(target), eq(4))).thenReturn(tiles);
+
+        assertFalse("Should NOT attack when every paintable tile is already allied",
+                    SplasherFunctions.isWorthAttacking(rc, target));
+    }
+
+    @Test
+    public void testIsWorthAttacking_AttacksWhenOneNeutralTile() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        MapLocation target = new MapLocation(10,10);
+
+        MapInfo[] tiles = new MapInfo[5];
+        for (int i = 0; i < 4; i++)
+            tiles[i] = createMockMapInfo(null, PaintType.ALLY_PRIMARY);
+        tiles[4] = createMockMapInfo(null, PaintType.EMPTY); // one neutral → worth it
+
+        when(rc.senseNearbyMapInfos(eq(target), eq(4))).thenReturn(tiles);
+
+        assertTrue("Should attack when at least one paintable tile is neutral or enemy",
+                   SplasherFunctions.isWorthAttacking(rc, target));
+    }
+}

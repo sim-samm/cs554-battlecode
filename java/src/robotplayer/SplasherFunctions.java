@@ -365,4 +365,23 @@ public class SplasherFunctions {
         
         return penalty;
     }
+
+    /**
+     * Returns true if the AoE (r²≤4) around the given target contains at least one
+     * paintable tile that is NOT already allied primary or secondary paint.
+     * Used to prevent wasting 50 paint on fully claimed territory.
+     */
+    public static boolean isWorthAttacking(RobotController rc, MapLocation target) throws GameActionException {
+        MapInfo[] tiles = rc.senseNearbyMapInfos(target, GameConstants.SPLASHER_ATTACK_AOE_RADIUS_SQUARED);
+        for (MapInfo info : tiles) {
+            if (info.isWall() || info.hasRuin()) {
+                continue;
+            }
+            PaintType paint = info.getPaint();
+            if (paint != PaintType.ALLY_PRIMARY && paint != PaintType.ALLY_SECONDARY) {
+                return true; // neutral or enemy → worth splashing
+            }
+        }
+        return false; // everything paintable is already ours
+    }
 }
