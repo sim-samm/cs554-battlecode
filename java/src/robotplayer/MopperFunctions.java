@@ -289,8 +289,8 @@ public class MopperFunctions extends RobotFunctions {
                 totalPaintAmount = 300;
             } else if (allyType == UnitType.MOPPER) {
                 totalPaintAmount = 100;
-            } else { // towers - TODO
-                totalPaintAmount = 500;
+            } else { // towers can store 1000 paint
+                totalPaintAmount = 1000;
             }
             // If the mopper can transfer paint to the location, it will do so
             // only transfer paint if the ally is a robot (not a tower) and the ally has 50% or less paint remaining
@@ -299,8 +299,12 @@ public class MopperFunctions extends RobotFunctions {
                 if (rc.canTransferPaint(loc, paint_to_transfer)){
                     if (allyPaintAmount < (0.5 * totalPaintAmount)) {
                         System.out.println("Transferring paint to ally");
+                        System.out.println("Current paint");
+                        System.out.println(rc.getPaint());
                         rc.transferPaint(loc, paint_to_transfer);
-                        break;
+                        System.out.println("After transfer");
+                        System.out.println(rc.getPaint());
+                        //break;
                     }
                 }
             }
