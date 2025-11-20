@@ -1233,7 +1233,11 @@ public class RobotPlayer {
         } else if (t == UnitType.LEVEL_ONE_MONEY_TOWER || t == UnitType.LEVEL_TWO_MONEY_TOWER || t == UnitType.LEVEL_THREE_MONEY_TOWER) {
             // run money-tower logic (pass the actual saving flag)
             MoneyTowerFunctions.runMoneyTower(rc, savingChips);
+        } else if (t == UnitType.LEVEL_ONE_PAINT_TOWER || t == UnitType.LEVEL_TWO_PAINT_TOWER || t == UnitType.LEVEL_THREE_PAINT_TOWER) {
+            // run paint-tower logic (pass the actual saving flag)
+            PaintTowerFunctions.runPaintTowerRobotController(rc, savingChips);
         }
+
 
         rc.setIndicatorString(indicator);
         
@@ -1592,6 +1596,7 @@ public static void runResourceTower(RobotController rc) throws GameActionExcepti
     if (t == UnitType.LEVEL_ONE_PAINT_TOWER || t == UnitType.LEVEL_TWO_PAINT_TOWER || t == UnitType.LEVEL_THREE_PAINT_TOWER) {
         // Pass the current savingChips flag as the received save signal
         PaintTowerFunctions.runPaintTowerRobotController(rc, savingChips);}
+    handleTowerCommunication(rc);
 }
 
 /**

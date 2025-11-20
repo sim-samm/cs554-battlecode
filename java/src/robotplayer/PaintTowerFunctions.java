@@ -37,9 +37,12 @@ public class PaintTowerFunctions {
     }
 
     // Updates indicator string for tower level, paints per turn, and active saving state.
-    private static void updateIndicator(RobotController rc, int level) throws GameActionException {
-        StringBuilder indicator = new StringBuilder("Paint Tower L" + level + " Paint/turn " +
-            PAINTS_PER_TURN[Math.max(0, Math.min(level - 1, PAINTS_PER_TURN.length - 1))]);
+    private static void updateIndicator(RobotController rc, int level){
+        //StringBuilder indicator = new StringBuilder("Paint Tower L" + level + " Paint/turn " +
+            //PAINTS_PER_TURN[Math.max(0, Math.min(level - 1, PAINTS_PER_TURN.length - 1))]);
+        StringBuilder indicator = new StringBuilder("Paint Tower L");
+        indicator.append(level);
+        indicator.append(" | Paint/turn: ").append(PAINTS_PER_TURN[Math.max(0, Math.min(level - 1, PAINTS_PER_TURN.length - 1))]);  
         if (savingTurns > 0) {
             indicator.append(" | Saving ").append(savingTurns).append(" turns");
         }
@@ -84,26 +87,25 @@ public class PaintTowerFunctions {
 */
 
     int level = getTowerLevel(rc);
-    if (level >= 3) return; // already max
+    MapLocation myLoc = rc.getLocation();
 
     // Safety buffer (tunable): require this many extra chips above nominal upgrade need
     final int SAFETY_BUFFER = 500;
     final int NOMINAL_UPGRADE_COST = 1000; // adjust if your rules differ
     if (rc.getChips() < NOMINAL_UPGRADE_COST + SAFETY_BUFFER) return;
+    if(level < 3 && rc.canUpgradeTower(myLoc)) {
 
-    MapLocation myLoc = rc.getLocation();
-    if (!rc.canUpgradeTower(myLoc)) return;
-
-    try {
         rc.upgradeTower(myLoc);
         rc.setIndicatorString("Paint Tower Upgraded to L" + (level + 1));
-        System.out.println("Upgraded Paint Tower at " + myLoc + " to L" + (level + 1));
+        //System.out.println("Upgraded Paint Tower at " + myLoc + " to L" + (level + 1));
         // best-effort broadcasts
-        try { rc.broadcastMessage(3333); } catch (Exception ignored) {}
-        try { rc.broadcastMessage(7000 + Math.max(RobotPlayer.getGlobalPaintTowerCount(), 1)); } catch (Exception ignored) {}
-    } catch (GameActionException e) {
-        System.out.println("[PAINT UPGRADE FAILED] " + e.getMessage());
-    }
-    }
+        //try { rc.broadcastMessage(3333); } catch (Exception ignored) {}
+        //try { rc.broadcastMessage(7000 + Math.max(RobotPlayer.getGlobalPaintTowerCount(), 1)); } catch (Exception ignored) {}
+
+        System.out.println("PAINT UPGRADE FAILED at"+ myLoc);
 
 }
+    }
+}
+
+    
