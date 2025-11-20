@@ -557,6 +557,7 @@ public class RobotPlayer {
      * This code is wrapped inside the infinite loop in run(), so it is called once per turn.
      */
     public static void runTower(RobotController rc) throws GameActionException{
+        
         // Try multiple directions to find a valid build location
         boolean built = false;
         
@@ -1221,6 +1222,19 @@ public class RobotPlayer {
             soldierCountForIndicator, SOLDIER_UTILITY_QUOTA,
             mopperCountForIndicator, MOPPER_UTILITY_QUOTA,
             savingChips);
+
+        // Now call tower-specific handlers AFTER the core tower logic to preserve ordering.
+        UnitType t = rc.getType();
+        if (t == UnitType.LEVEL_ONE_DEFENSE_TOWER || t == UnitType.LEVEL_TWO_DEFENSE_TOWER || t == UnitType.LEVEL_THREE_DEFENSE_TOWER) {
+            // defense behavior (attacks / buffs)
+            DefenseTowerFunctions.runDefenseTower(rc);
+            // Keep communication already done by core logic; DefenseTowerFunctions should avoid
+            // duplicating broadcast semantics that tests expect.
+        } else if (t == UnitType.LEVEL_ONE_MONEY_TOWER || t == UnitType.LEVEL_TWO_MONEY_TOWER || t == UnitType.LEVEL_THREE_MONEY_TOWER) {
+            // run money-tower logic (pass the actual saving flag)
+            MoneyTowerFunctions.runMoneyTower(rc, savingChips);
+        }
+
         rc.setIndicatorString(indicator);
         
         // TODO: can we attack other bots?
@@ -1559,16 +1573,25 @@ public static void runDefenseTower(RobotController rc) throws GameActionExceptio
 
 public static void runResourceTower(RobotController rc) throws GameActionException {
     // Spawn units if we have resources
-    trySpawnUnits(rc);
+    //trySpawnUnits(rc);
     
     // Handle communication
-    handleTowerCommunication(rc);
+    //handleTowerCommunication(rc);
     
     // Passive resource generation happens automatically
-    String towerType = rc.getType().toString().contains("MONEY") ? "Money" : "Paint";
-    int level = getTowerLevel(rc);
-    rc.setIndicatorString(towerType + " Tower L" + level + " | Paint: " + rc.getPaint() + 
-                         " | Chips: " + rc.getChips());
+    //String towerType = rc.getType().toString().contains("MONEY") ? "Money" : "Paint";
+    //int level = getTowerLevel(rc);
+    //rc.setIndicatorString(towerType + " Tower L" + level + " | Paint: " + rc.getPaint() + 
+    //                     " | Chips: " + rc.getChips());
+    // Delegate to the unified tower core to preserve message/order semantics and spawning logic.
+    // runTower will also invoke MoneyTowerFunctions for money towers, so we only need to
+    // run the paint-specific logic here for paint towers.
+    runTower(rc);
+
+    UnitType t = rc.getType();
+    if (t == UnitType.LEVEL_ONE_PAINT_TOWER || t == UnitType.LEVEL_TWO_PAINT_TOWER || t == UnitType.LEVEL_THREE_PAINT_TOWER) {
+        // Pass the current savingChips flag as the received save signal
+        PaintTowerFunctions.runPaintTowerRobotController(rc, savingChips);}
 }
 
 /**
