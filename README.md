@@ -8,7 +8,7 @@
 • [Battlecode API Information](https://releases.battlecode.org/javadoc/battlecode25/3.1.0/battlecode/common/package-summary.html)
 
 ### Sprint 1, 2, and 3 Complete ✅
-### Sprint 4 (Deadline: Decemeber 4th) 
+### Sprint 4 (Deadline: December 4th) 
 #### Sprint 4 Minimum Requirements:
 - Robots: Implement and use all three robot types (Soldier, Splasher, Mopper). ✅
 - Build all three tower types (Money, Paint, Defense). ✅
