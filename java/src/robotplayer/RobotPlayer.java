@@ -2,9 +2,7 @@ package robotplayer;
 
 import battlecode.common.*;
 
-import java.util.HashSet;
 import java.util.Random;
-import java.util.Set;
 
 /**
  * COMBINED CODE THAT INCLUDES MODIFIED CODE FOR ALL THREE ROBOTS
@@ -164,13 +162,6 @@ public class RobotPlayer {
      */
     private static final int SOLDIER_UTILITY_QUOTA = 2;
 
-    /**
-     * Soldier memory: Known locations of allied towers.
-     * This set persists across turns for each soldier, allowing it to remember
-     * which ruin locations are occupied by allied towers, even if they're out of sensor range.
-     * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
-     */
-    static Set<MapLocation> knownAlliedTowerLocations = new HashSet<>();
 
     /*
      * STATS for the mopper
@@ -194,17 +185,6 @@ public class RobotPlayer {
      */
     static final Random rng = new Random(6147);
 
-    /** Array containing all the possible movement directions. */
-    static final Direction[] directions = {
-        Direction.NORTH,
-        Direction.NORTHEAST,
-        Direction.EAST,
-        Direction.SOUTHEAST,
-        Direction.SOUTH,
-        Direction.SOUTHWEST,
-        Direction.WEST,
-        Direction.NORTHWEST,
-    };
 
     /**
      * run() is the method that is called when a robot is instantiated in the Battlecode world.
@@ -235,7 +215,12 @@ public class RobotPlayer {
                 // use different strategies on different robots. If you wish, you are free to rewrite
                 // this into a different control structure!
                 switch (rc.getType()){
-                    case SOLDIER: runSoldier(rc); break; 
+                    case SOLDIER: 
+                        UnitHandler handler = UnitHandlerFactory.create(rc);
+                        if (handler != null) {
+                            handler.run(rc);
+                        }
+                        break; 
                     case MOPPER: runMopper(rc); break;
                     case SPLASHER: runSplasher(rc); break; 
                     default: runTower(rc); break;
@@ -1007,8 +992,8 @@ public class RobotPlayer {
                 if (globalSplasherCount < splasherQuota) {
                     System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build SPLASHER (quota unmet: " + globalSplasherCount + " < " + splasherQuota + ")");
                     // Try to build Splasher
-                    for (int i = 0; i < directions.length && !built; i++) {
-                        Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+                    for (int i = 0; i < BaseUnitHandler.directions.length && !built; i++) {
+                        Direction dir = BaseUnitHandler.directions[(rng.nextInt(BaseUnitHandler.directions.length) + i) % BaseUnitHandler.directions.length];
                         MapLocation nextLoc = rc.getLocation().add(dir);
                         
                         if (!rc.onTheMap(nextLoc)) {
@@ -1071,8 +1056,8 @@ public class RobotPlayer {
                     System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build SOLDIER (P4.1 quota unmet: " + globalSoldierCount + " < " + SOLDIER_UTILITY_QUOTA + ")");
                     // Try to build Soldier
                     int buildAttempts = 0;
-                    for (int i = 0; i < directions.length && !built; i++) {
-                        Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+                    for (int i = 0; i < BaseUnitHandler.directions.length && !built; i++) {
+                        Direction dir = BaseUnitHandler.directions[(rng.nextInt(BaseUnitHandler.directions.length) + i) % BaseUnitHandler.directions.length];
                         MapLocation nextLoc = rc.getLocation().add(dir);
                         buildAttempts++;
                         
@@ -1152,8 +1137,8 @@ public class RobotPlayer {
                     if (globalMopperCount < MOPPER_UTILITY_QUOTA) {
                         System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build MOPPER (quota unmet: " + globalMopperCount + " < " + MOPPER_UTILITY_QUOTA + ", Splasher quota met)");
                         // Try to build Mopper
-                        for (int i = 0; i < directions.length && !built; i++) {
-                            Direction dir = directions[(rng.nextInt(directions.length) + i) % directions.length];
+                        for (int i = 0; i < BaseUnitHandler.directions.length && !built; i++) {
+                            Direction dir = BaseUnitHandler.directions[(rng.nextInt(BaseUnitHandler.directions.length) + i) % BaseUnitHandler.directions.length];
                             MapLocation nextLoc = rc.getLocation().add(dir);
                             
                             if (!rc.onTheMap(nextLoc)) {
@@ -1240,137 +1225,6 @@ public class RobotPlayer {
         // TODO: can we attack other bots?
     }
 
-    //-----------------------start of the new version (calling new functions) of runSoldier call <-----------------
-
-public static void runSoldier(RobotController rc) throws GameActionException {
-    // Read messages to update global tower counts
-    Message[] messages = rc.readMessages(-1);
-    for (Message m : messages) {
-        int msgValue = m.getBytes();
-        
-        // Check for Money Tower count updates (values 6000-6999)
-        if (msgValue >= 6000 && msgValue < 7000) {
-            int moneyTowerCountFromMessage = msgValue - 6000;
-            if (moneyTowerCountFromMessage > globalMoneyTowerCount) {
-                globalMoneyTowerCount = moneyTowerCountFromMessage;
-            }
-        }
-        
-        // Check for Paint Tower count updates (values 7000-7999)
-        if (msgValue >= 7000 && msgValue < 8000) {
-            int paintTowerCountFromMessage = msgValue - 7000;
-            if (paintTowerCountFromMessage > globalPaintTowerCount) {
-                globalPaintTowerCount = paintTowerCountFromMessage;
-            }
-        }
-        
-        // Check for Defense Tower count updates (values 8000-8999)
-        if (msgValue >= 8000 && msgValue < 9000) {
-            int defenseTowerCountFromMessage = msgValue - 8000;
-            if (defenseTowerCountFromMessage > globalDefenseTowerCount) {
-                globalDefenseTowerCount = defenseTowerCountFromMessage;
-            }
-        }
-    }
-    
-    // Update memory of known allied towers by scanning nearby robots
-    // This should be done first each turn to keep memory current
-    SoldierFunctions.updateKnownAlliedTowers(rc, knownAlliedTowerLocations);
-    
-    // Find the closest visible ruin using distance squared comparison
-    // Pass memory set to avoid re-checking known towers
-    MapLocation targetLoc = SoldierFunctions.findClosestRuin(rc, knownAlliedTowerLocations);
-    
-    // Validate target location: check if it's occupied by an allied tower
-    // This prevents soldiers from getting stuck targeting ruins that have been claimed
-    if (targetLoc != null) {
-        if (SoldierFunctions.isOccupiedByAlliedTower(rc, targetLoc)) {
-            targetLoc = null; // Clear target to force transition to exploration/attack mode
-        } else {
-            // Send SAVE_CHIPS signal early when we start working on a pattern and chips < 1400
-            // This ensures towers stop production early enough for chips to accumulate (buffer threshold)
-            int currentChips = rc.getChips();
-            if (currentChips < 1400) {
-                System.out.println("[SAVE_CHIPS] Soldier #" + rc.getID() + " found target ruin at " + targetLoc + " with chips " + currentChips + " < 1400 - sending SAVE_CHIPS signal");
-                SoldierFunctions.broadcastSaveChipsSignal(rc);
-            }
-        }
-    }
-    
-    if (targetLoc != null) {
-        // Use the closest ruin location as the target
-        // NEW: Use smart movement to approach the ruin
-        SoldierFunctions.moveToObjective(rc, targetLoc, directions);
-
-        // Check again if target is still valid BEFORE marking/working on pattern
-        // This prevents soldiers from continuing to work on ruins that were just claimed
-        if (SoldierFunctions.isOccupiedByAlliedTower(rc, targetLoc)) {
-            targetLoc = null; // Clear target to break out of construction logic
-        } else {
-            // Mark the pattern we need to draw to build a tower here if we haven't already.
-            // CRITICAL FIX: Determine the strategic tower type BEFORE marking to ensure
-            // the marked pattern matches the completion type. This prevents canCompleteTowerPattern()
-            // from returning false due to type mismatch.
-            MapLocation shouldBeMarked = targetLoc.subtract(rc.getLocation().directionTo(targetLoc));
-            MapInfo markInfo = rc.senseMapInfo(shouldBeMarked);
-            if (markInfo.getMark() == PaintType.EMPTY) {
-                try {
-                    // Use strategic tower building priority to determine which tower type to build
-                    UnitType priorityTowerType = SoldierFunctions.getTowerBuildingPriority(rc, targetLoc);
-                    if (rc.canMarkTowerPattern(priorityTowerType, targetLoc)) {
-                        rc.markTowerPattern(priorityTowerType, targetLoc);
-                        System.out.println("[TOWER_MARKING] Soldier #" + rc.getID() + " marked " + priorityTowerType + " pattern at " + targetLoc);
-                    }
-                } catch (GameActionException e) {
-                    // If we can't determine priority or mark, continue - pattern might be marked by another soldier
-                    System.out.println("[TOWER_MARKING] Soldier #" + rc.getID() + " could not mark pattern at " + targetLoc + ": " + e.getMessage());
-                }
-            } else {
-                // Pattern already marked - continue with existing mark
-                // Note: We can't overwrite without removing mark first (which costs 25 paint).
-                // We rely on monitorChipsAndCompleteTower() to use the same priority logic
-                // (getTowerBuildingPriority()) which should prevent type mismatches between
-                // marking and completion, as both use the same strategic decision function.
-            }
-            
-            // Check one more time before painting (pattern might have been marked earlier)
-            if (!SoldierFunctions.isOccupiedByAlliedTower(rc, targetLoc)) {
-                // Send periodic SAVE_CHIPS signal while painting pattern is in progress and chips < 1400
-                // This ensures towers continue to save chips while we're working on the pattern (buffer threshold)
-                int currentChips = rc.getChips();
-                if (currentChips < 1400) {
-                    System.out.println("[SAVE_CHIPS] Soldier #" + rc.getID() + " painting pattern at " + targetLoc + " with chips " + currentChips + " < 1400 - sending periodic SAVE_CHIPS signal");
-                    SoldierFunctions.broadcastSaveChipsSignal(rc);
-                }
-                // Fill in any spots in the pattern with the appropriate paint.
-                for (MapInfo patternTile : rc.senseNearbyMapInfos(targetLoc, 8)) {
-                    if (patternTile.getMark() != patternTile.getPaint() && patternTile.getMark() != PaintType.EMPTY) {
-                        boolean useSecondaryColor = patternTile.getMark() == PaintType.ALLY_SECONDARY;
-                        if (rc.canAttack(patternTile.getMapLocation()))
-                            rc.attack(patternTile.getMapLocation(), useSecondaryColor);
-                    }
-                }
-                // NEW: Monitor chips and complete tower when painting is complete and chips >= 1000.
-                // This continuously polls rc.getChips() after painting is complete to know the precise
-                // moment the team has 1000 chips required for finalization.
-                SoldierFunctions.monitorChipsAndCompleteTower(rc, targetLoc);
-            } else {
-                targetLoc = null;
-            }
-        }
-    }
-    
-    // If targetLoc is null (either from start or cleared during checks), engage enemies
-    if (targetLoc == null) {
-        // NEW: If no ruin, prioritize enemy engagement or exploration
-        SoldierFunctions.attackNearestEnemy(rc, directions);
-
-        // Optionally, move toward a strategic location (e.g., center of map or rally point)
-        // moveToObjective(rc, new MapLocation(10, 10));
-    }
-
-}
-//-----------------------end of the new version (calling new functions) of runSoldier call <-----------------
 
     // MOPPER CHANGES
     // =====================================================================================================
@@ -1441,11 +1295,11 @@ public static void runSoldier(RobotController rc) throws GameActionException {
 
         // rewritten movement logic
         if (enemyLoc == null && closestRuin == null) { // no enemy tile or ruin found
-            MopperFunctions.attackNearestEnemy(rc, directions); // attack the nearest enemy
+            MopperFunctions.attackNearestEnemy(rc, BaseUnitHandler.directions); // attack the nearest enemy
         } else if (enemyLoc != null && closestRuin == null) { // found enemy tile but no ruin
-            MopperFunctions.moveToObjective(rc, enemyLoc, directions); // move toward the enemy
+            MopperFunctions.moveToObjective(rc, enemyLoc, BaseUnitHandler.directions); // move toward the enemy
         } else if (enemyLoc == null && closestRuin != null) { // found ruin but no enemy tile
-            MopperFunctions.moveToObjective(rc, closestRuin, directions); // move toward the closest ruin
+            MopperFunctions.moveToObjective(rc, closestRuin, BaseUnitHandler.directions); // move toward the closest ruin
         } else if (enemyLoc != null && closestRuin != null) { // found ruin and enemy tile.
             // pick the closer location
             int enemyDist = enemyLoc.distanceSquaredTo(rc.getLocation());
@@ -1453,16 +1307,16 @@ public static void runSoldier(RobotController rc) throws GameActionException {
 
             // choose the enemy tile if closer
             if (enemyDist < ruinDist) {
-                MopperFunctions.moveToObjective(rc, enemyLoc, directions); // 
+                MopperFunctions.moveToObjective(rc, enemyLoc, BaseUnitHandler.directions); // 
             } else if (ruinDist < enemyDist) { // choose the ruin if closer
-                MopperFunctions.moveToObjective(rc, closestRuin, directions);
+                MopperFunctions.moveToObjective(rc, closestRuin, BaseUnitHandler.directions);
             } else { // both are at the same distance
                 // always move toward the enemy
-                MopperFunctions.moveToObjective(rc, enemyLoc, directions);
+                MopperFunctions.moveToObjective(rc, enemyLoc, BaseUnitHandler.directions);
             }
 
             // move/attack randomly after doing the above
-            MopperFunctions.attackNearestEnemy(rc, directions);
+            MopperFunctions.attackNearestEnemy(rc, BaseUnitHandler.directions);
         }
 
         // We can also move our code into different methods or classes to better organize it!
@@ -1607,7 +1461,7 @@ private static void trySpawnUnits(RobotController rc) throws GameActionException
     }
     
     // Try to spawn in a random direction
-    Direction dir = directions[rng.nextInt(directions.length)];
+    Direction dir = BaseUnitHandler.directions[rng.nextInt(BaseUnitHandler.directions.length)];
     MapLocation spawnLoc = rc.getLocation().add(dir);
     
     // Simple spawn priority: Soldiers > Splashers > Moppers
