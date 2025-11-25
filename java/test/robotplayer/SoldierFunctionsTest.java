@@ -261,7 +261,8 @@ public class SoldierFunctionsTest {
     @Test
     public void testFindClosestRuinMethodExists() {
         try {
-            java.lang.reflect.Method[] methods = BaseUnitHandler.class.getDeclaredMethods();
+            // findClosestRuin is now in SoldierRuinFinder utility class
+            java.lang.reflect.Method[] methods = robotplayer.soldier.SoldierRuinFinder.class.getDeclaredMethods();
             boolean foundFindClosestRuin = false;
             for (java.lang.reflect.Method m : methods) {
                 if (m.getName().equals("findClosestRuin")) {
@@ -269,7 +270,7 @@ public class SoldierFunctionsTest {
                     break;
                 }
             }
-            assertTrue("findClosestRuin method should exist", foundFindClosestRuin);
+            assertTrue("findClosestRuin method should exist in SoldierRuinFinder", foundFindClosestRuin);
         } catch (Exception e) {
             fail("Could not verify findClosestRuin exists: " + e.getMessage());
         }
@@ -296,7 +297,8 @@ public class SoldierFunctionsTest {
         // 3. Select the ruin with minimum distance squared
         
         try {
-            java.lang.reflect.Method[] methods = BaseUnitHandler.class.getDeclaredMethods();
+            // findClosestRuin is now in SoldierRuinFinder utility class
+            java.lang.reflect.Method[] methods = robotplayer.soldier.SoldierRuinFinder.class.getDeclaredMethods();
             boolean foundFindClosestRuin = false;
             for (java.lang.reflect.Method m : methods) {
                 if (m.getName().equals("findClosestRuin")) {
@@ -304,7 +306,7 @@ public class SoldierFunctionsTest {
                     break;
                 }
             }
-            assertTrue("findClosestRuin should exist and use distanceSquaredTo() for comparison", 
+            assertTrue("findClosestRuin should exist in SoldierRuinFinder and use distanceSquaredTo() for comparison", 
                       foundFindClosestRuin);
         } catch (Exception e) {
             fail("Could not verify closest ruin selection capability: " + e.getMessage());
@@ -328,7 +330,8 @@ public class SoldierFunctionsTest {
         // to create a scenario with multiple ruins at different distances.
         
         try {
-            java.lang.reflect.Method[] methods = BaseUnitHandler.class.getDeclaredMethods();
+            // findClosestRuin is now in SoldierRuinFinder utility class
+            java.lang.reflect.Method[] methods = robotplayer.soldier.SoldierRuinFinder.class.getDeclaredMethods();
             boolean foundFindClosestRuin = false;
             for (java.lang.reflect.Method m : methods) {
                 if (m.getName().equals("findClosestRuin")) {
@@ -336,7 +339,7 @@ public class SoldierFunctionsTest {
                     break;
                 }
             }
-            assertTrue("findClosestRuin should exist to select closest ruin from multiple options", 
+            assertTrue("findClosestRuin should exist in SoldierRuinFinder to select closest ruin from multiple options", 
                       foundFindClosestRuin);
         } catch (Exception e) {
             fail("Could not verify multiple ruin selection capability: " + e.getMessage());
@@ -358,7 +361,8 @@ public class SoldierFunctionsTest {
         // or senseNearbyMapInfos() with no tiles that have ruins.
         
         try {
-            java.lang.reflect.Method[] methods = BaseUnitHandler.class.getDeclaredMethods();
+            // findClosestRuin is now in SoldierRuinFinder utility class
+            java.lang.reflect.Method[] methods = robotplayer.soldier.SoldierRuinFinder.class.getDeclaredMethods();
             boolean foundFindClosestRuin = false;
             for (java.lang.reflect.Method m : methods) {
                 if (m.getName().equals("findClosestRuin")) {
@@ -366,7 +370,7 @@ public class SoldierFunctionsTest {
                     break;
                 }
             }
-            assertTrue("findClosestRuin should exist and return null when no ruins visible", 
+            assertTrue("findClosestRuin should exist in SoldierRuinFinder and return null when no ruins visible", 
                       foundFindClosestRuin);
         } catch (Exception e) {
             fail("Could not verify no-ruin handling capability: " + e.getMessage());
@@ -390,7 +394,8 @@ public class SoldierFunctionsTest {
         
         // We verify the method exists and would use the correct API.
         try {
-            java.lang.reflect.Method[] methods = BaseUnitHandler.class.getDeclaredMethods();
+            // findClosestRuin is now in SoldierRuinFinder utility class
+            java.lang.reflect.Method[] methods = robotplayer.soldier.SoldierRuinFinder.class.getDeclaredMethods();
             boolean foundFindClosestRuin = false;
             for (java.lang.reflect.Method m : methods) {
                 if (m.getName().equals("findClosestRuin")) {
@@ -398,7 +403,7 @@ public class SoldierFunctionsTest {
                     break;
                 }
             }
-            assertTrue("findClosestRuin should exist and use senseNearbyRuins() or fallback to senseNearbyMapInfos()", 
+            assertTrue("findClosestRuin should exist in SoldierRuinFinder and use senseNearbyRuins() or fallback to senseNearbyMapInfos()", 
                       foundFindClosestRuin);
         } catch (Exception e) {
             fail("Could not verify API usage: " + e.getMessage());
@@ -430,7 +435,8 @@ public class SoldierFunctionsTest {
         // 3. Filter out occupied ruins (where towers are already built)
         
         try {
-            java.lang.reflect.Method[] methods = BaseUnitHandler.class.getDeclaredMethods();
+            // findClosestRuin is now in SoldierRuinFinder utility class
+            java.lang.reflect.Method[] methods = robotplayer.soldier.SoldierRuinFinder.class.getDeclaredMethods();
             boolean foundFindClosestRuin = false;
             for (java.lang.reflect.Method m : methods) {
                 if (m.getName().equals("findClosestRuin")) {
@@ -438,7 +444,7 @@ public class SoldierFunctionsTest {
                     break;
                 }
             }
-            assertTrue("findClosestRuin should exist and filter out occupied ruins using senseRobotAtLocation()", 
+            assertTrue("findClosestRuin should exist in SoldierRuinFinder and filter out occupied ruins using senseRobotAtLocation()", 
                       foundFindClosestRuin);
         } catch (Exception e) {
             fail("Could not verify ruin occupancy filtering capability: " + e.getMessage());
@@ -458,7 +464,8 @@ public class SoldierFunctionsTest {
         
         // We verify the method exists and would filter out occupied ruins.
         try {
-            java.lang.reflect.Method[] methods = BaseUnitHandler.class.getDeclaredMethods();
+            // findClosestRuin is now in SoldierRuinFinder utility class
+            java.lang.reflect.Method[] methods = robotplayer.soldier.SoldierRuinFinder.class.getDeclaredMethods();
             boolean foundFindClosestRuin = false;
             for (java.lang.reflect.Method m : methods) {
                 if (m.getName().equals("findClosestRuin")) {
@@ -466,7 +473,7 @@ public class SoldierFunctionsTest {
                     break;
                 }
             }
-            assertTrue("findClosestRuin should exist and filter out occupied ruins", 
+            assertTrue("findClosestRuin should exist in SoldierRuinFinder and filter out occupied ruins", 
                       foundFindClosestRuin);
         } catch (Exception e) {
             fail("Could not verify occupied ruin filtering: " + e.getMessage());
@@ -490,7 +497,8 @@ public class SoldierFunctionsTest {
         
         // We verify the method exists and would only consider unoccupied ruins.
         try {
-            java.lang.reflect.Method[] methods = BaseUnitHandler.class.getDeclaredMethods();
+            // findClosestRuin is now in SoldierRuinFinder utility class
+            java.lang.reflect.Method[] methods = robotplayer.soldier.SoldierRuinFinder.class.getDeclaredMethods();
             boolean foundFindClosestRuin = false;
             for (java.lang.reflect.Method m : methods) {
                 if (m.getName().equals("findClosestRuin")) {
@@ -498,7 +506,7 @@ public class SoldierFunctionsTest {
                     break;
                 }
             }
-            assertTrue("findClosestRuin should exist and only consider unoccupied ruins as valid targets", 
+            assertTrue("findClosestRuin should exist in SoldierRuinFinder and only consider unoccupied ruins as valid targets", 
                       foundFindClosestRuin);
         } catch (Exception e) {
             fail("Could not verify unoccupied ruin selection: " + e.getMessage());
@@ -522,7 +530,8 @@ public class SoldierFunctionsTest {
         
         // We verify the method exists and would perform occupancy checks during selection.
         try {
-            java.lang.reflect.Method[] methods = BaseUnitHandler.class.getDeclaredMethods();
+            // findClosestRuin is now in SoldierRuinFinder utility class
+            java.lang.reflect.Method[] methods = robotplayer.soldier.SoldierRuinFinder.class.getDeclaredMethods();
             boolean foundFindClosestRuin = false;
             for (java.lang.reflect.Method m : methods) {
                 if (m.getName().equals("findClosestRuin")) {
@@ -530,7 +539,7 @@ public class SoldierFunctionsTest {
                     break;
                 }
             }
-            assertTrue("findClosestRuin should exist and perform occupancy checks during selection", 
+            assertTrue("findClosestRuin should exist in SoldierRuinFinder and perform occupancy checks during selection", 
                       foundFindClosestRuin);
         } catch (Exception e) {
             fail("Could not verify occupancy check timing: " + e.getMessage());
@@ -551,7 +560,8 @@ public class SoldierFunctionsTest {
         
         // We verify the method exists and would return null when all ruins are occupied.
         try {
-            java.lang.reflect.Method[] methods = BaseUnitHandler.class.getDeclaredMethods();
+            // findClosestRuin is now in SoldierRuinFinder utility class
+            java.lang.reflect.Method[] methods = robotplayer.soldier.SoldierRuinFinder.class.getDeclaredMethods();
             boolean foundFindClosestRuin = false;
             for (java.lang.reflect.Method m : methods) {
                 if (m.getName().equals("findClosestRuin")) {
@@ -559,7 +569,7 @@ public class SoldierFunctionsTest {
                     break;
                 }
             }
-            assertTrue("findClosestRuin should exist and return null when all ruins are occupied", 
+            assertTrue("findClosestRuin should exist in SoldierRuinFinder and return null when all ruins are occupied", 
                       foundFindClosestRuin);
         } catch (Exception e) {
             fail("Could not verify all-occupied ruin handling: " + e.getMessage());
@@ -1836,12 +1846,8 @@ public class SoldierFunctionsTest {
             Direction.SOUTH, Direction.SOUTHWEST, Direction.WEST, Direction.NORTHWEST
         };
         
-        // Call the method
-        // attackNearestEnemy is now a protected method in BaseUnitHandler
-        // For testing, we would need to test it through SoldierHandler.run() or make it accessible
-        // For now, we'll skip these tests or test through the handler
-        // Note: These tests may need to be refactored to test through SoldierHandler
-        // robotplayer.soldier.SoldierCombat.attackNearestEnemy(rc, directions);
+        // Call the method (now in SoldierCombat utility class)
+        robotplayer.soldier.SoldierCombat.attackNearestEnemy(rc, directions);
         
         // Verify it tried to sense enemies
         verify(rc, times(1)).senseNearbyRobots(-1, Team.A.opponent());
@@ -1884,12 +1890,8 @@ public class SoldierFunctionsTest {
             Direction.SOUTH, Direction.SOUTHWEST, Direction.WEST, Direction.NORTHWEST
         };
         
-        // Call the method
-        // attackNearestEnemy is now a protected method in BaseUnitHandler
-        // For testing, we would need to test it through SoldierHandler.run() or make it accessible
-        // For now, we'll skip these tests or test through the handler
-        // Note: These tests may need to be refactored to test through SoldierHandler
-        // robotplayer.soldier.SoldierCombat.attackNearestEnemy(rc, directions);
+        // Call the method (now in SoldierCombat utility class)
+        robotplayer.soldier.SoldierCombat.attackNearestEnemy(rc, directions);
         
         // Verify it sensed enemies
         verify(rc, times(1)).senseNearbyRobots(-1, Team.A.opponent());
@@ -1928,12 +1930,8 @@ public class SoldierFunctionsTest {
             Direction.SOUTH, Direction.SOUTHWEST, Direction.WEST, Direction.NORTHWEST
         };
         
-        // Call the method
-        // attackNearestEnemy is now a protected method in BaseUnitHandler
-        // For testing, we would need to test it through SoldierHandler.run() or make it accessible
-        // For now, we'll skip these tests or test through the handler
-        // Note: These tests may need to be refactored to test through SoldierHandler
-        // robotplayer.soldier.SoldierCombat.attackNearestEnemy(rc, directions);
+        // Call the method (now in SoldierCombat utility class)
+        robotplayer.soldier.SoldierCombat.attackNearestEnemy(rc, directions);
         
         // Verify it sensed enemies
         verify(rc, times(1)).senseNearbyRobots(-1, Team.A.opponent());
@@ -1969,12 +1967,8 @@ public class SoldierFunctionsTest {
         when(rc.canMove(Direction.NORTH)).thenReturn(false);
         when(rc.canMove(Direction.NORTHEAST)).thenReturn(true);
         
-        // Call the method
-        // attackNearestEnemy is now a protected method in BaseUnitHandler
-        // For testing, we would need to test it through SoldierHandler.run() or make it accessible
-        // For now, we'll skip these tests or test through the handler
-        // Note: These tests may need to be refactored to test through SoldierHandler
-        // robotplayer.soldier.SoldierCombat.attackNearestEnemy(rc, directions);
+        // Call the method (now in SoldierCombat utility class)
+        robotplayer.soldier.SoldierCombat.attackNearestEnemy(rc, directions);
         
         // Verify it tried multiple directions
         verify(rc, atLeastOnce()).canMove(any(Direction.class));
