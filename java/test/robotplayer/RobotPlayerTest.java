@@ -1181,6 +1181,7 @@ public class RobotPlayerTest {
         RobotPlayer.spawnIndex = 0;
         RobotPlayer.turnCount = 0;
         RobotPlayer.savingChips = false;
+        RobotPlayer.hasBroadcastedTowerType = true; // Prevent new tower broadcast from triggering
         
         RobotController rc = mock(RobotController.class);
         when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
