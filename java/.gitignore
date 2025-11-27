@@ -3,6 +3,8 @@
 .gradle
 **/build/
 !src/**/build/
+# Branch-specific build directories (for scrimmaging different branches)
+build-*/
 
 # Ignore Gradle GUI config
 gradle-app.setting
