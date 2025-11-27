@@ -1,15 +1,20 @@
 #!/bin/bash
 
 # Script to build two branches and run a match between them
-# Usage: ./scrimmage-branches.sh <branch1> <branch2> <map>
+# Usage: ./scrimmage-branches.sh <branch1> <branch2> <map> [--skip-build]
 # Example: ./scrimmage-branches.sh main refactor/paint-tower DefaultSmall
+# Example: ./scrimmage-branches.sh main refactor/paint-tower DefaultSmall --skip-build
 
 set -e  # Exit on error
 
-# Check arguments
-if [ $# -ne 3 ]; then
-    echo "Usage: $0 <branch1> <branch2> <map>"
+# Parse arguments
+SKIP_BUILD=false
+if [ $# -eq 4 ] && [ "$4" = "--skip-build" ]; then
+    SKIP_BUILD=true
+elif [ $# -ne 3 ]; then
+    echo "Usage: $0 <branch1> <branch2> <map> [--skip-build]"
     echo "Example: $0 main refactor/paint-tower DefaultSmall"
+    echo "Example: $0 main refactor/paint-tower DefaultSmall --skip-build"
     exit 1
 fi
 
@@ -24,10 +29,13 @@ BUILD_DIR2=$(echo "$BRANCH2" | tr '/' '-')
 echo "=========================================="
 echo "Scrimmage Setup: $BRANCH1 vs $BRANCH2"
 echo "Map: $MAP"
+if [ "$SKIP_BUILD" = true ]; then
+    echo "Build: SKIPPED (using existing builds)"
+fi
 echo "=========================================="
 echo ""
-echo "🥇 GOLD: $BRANCH1"
-echo "🥈 SILVER: $BRANCH2"
+echo "Team A: $BRANCH1"
+echo "Team B: $BRANCH2"
 echo ""
 
 # Save current branch and stash changes
@@ -53,89 +61,110 @@ restore_state() {
 # Trap to ensure we restore state on exit
 trap restore_state EXIT
 
-# Build branch 1 (GOLD)
-echo "=========================================="
-echo "Building 🥇 GOLD: $BRANCH1..."
-echo "=========================================="
-if ! git checkout "$BRANCH1" 2>/dev/null; then
-    echo "Error: Could not checkout branch $BRANCH1"
-    exit 1
-fi
+# Build branch 1 (Team A)
+if [ "$SKIP_BUILD" = false ]; then
+    echo "=========================================="
+    echo "Building Team A: $BRANCH1..."
+    echo "=========================================="
+    if ! git checkout "$BRANCH1" 2>/dev/null; then
+        echo "Error: Could not checkout branch $BRANCH1"
+        exit 1
+    fi
 
-# Check if build.gradle has the buildDirName support
-if ! grep -q "buildDirName" build.gradle; then
-    echo "Error: build.gradle on branch $BRANCH1 doesn't have buildDirName support."
-    echo "Please add the buildDirName support to build.gradle on this branch."
-    echo "See build.gradle lines 17-23 for the required code."
-    exit 1
-fi
+    # Check if build.gradle has the buildDirName support
+    if ! grep -q "buildDirName" build.gradle; then
+        echo "Error: build.gradle on branch $BRANCH1 doesn't have buildDirName support."
+        echo "Please add the buildDirName support to build.gradle on this branch."
+        echo "See build.gradle lines 17-23 for the required code."
+        exit 1
+    fi
 
-# Ensure a clean build - clean both the branch-specific directory and default build
-echo "Cleaning previous builds..."
-./gradlew clean -PbuildDirName="$BUILD_DIR1" --quiet 2>/dev/null || true
-rm -rf "build-$BUILD_DIR1" 2>/dev/null || true
-rm -rf build/classes build/tests build/generated 2>/dev/null || true
-
-# Build with clean
-./gradlew clean build -PbuildDirName="$BUILD_DIR1" --quiet
-# Verify build output exists
-if [ ! -f "build-$BUILD_DIR1/classes/robotplayer/RobotPlayer.class" ]; then
-    echo "Warning: RobotPlayer.class not found after first build, rebuilding..."
-    ./gradlew clean -PbuildDirName="$BUILD_DIR1" --quiet
+    # Ensure a clean build - clean both the branch-specific directory and default build
+    echo "Cleaning previous builds..."
+    ./gradlew clean -PbuildDirName="$BUILD_DIR1" --quiet 2>/dev/null || true
     rm -rf "build-$BUILD_DIR1" 2>/dev/null || true
-    ./gradlew build -PbuildDirName="$BUILD_DIR1"
+    rm -rf build/classes build/tests build/generated 2>/dev/null || true
+
+    # Build with clean
+    ./gradlew clean build -PbuildDirName="$BUILD_DIR1" --quiet
+    # Verify build output exists
     if [ ! -f "build-$BUILD_DIR1/classes/robotplayer/RobotPlayer.class" ]; then
-        echo "Error: Build still incomplete after rebuild"
+        echo "Warning: RobotPlayer.class not found after first build, rebuilding..."
+        ./gradlew clean -PbuildDirName="$BUILD_DIR1" --quiet
+        rm -rf "build-$BUILD_DIR1" 2>/dev/null || true
+        ./gradlew build -PbuildDirName="$BUILD_DIR1"
+        if [ ! -f "build-$BUILD_DIR1/classes/robotplayer/RobotPlayer.class" ]; then
+            echo "Error: Build still incomplete after rebuild"
+            exit 1
+        fi
+    fi
+    echo "✓ Built Team A ($BRANCH1) -> build-$BUILD_DIR1/ (verified RobotPlayer.class exists)"
+    echo ""
+
+    # Build branch 2 (Team B)
+    echo "=========================================="
+    echo "Building Team B: $BRANCH2..."
+    echo "=========================================="
+    if ! git checkout "$BRANCH2" 2>/dev/null; then
+        echo "Error: Could not checkout branch $BRANCH2"
         exit 1
     fi
-fi
-echo "✓ Built 🥇 GOLD ($BRANCH1) -> build-$BUILD_DIR1/ (verified RobotPlayer.class exists)"
-echo ""
 
-# Build branch 2 (SILVER)
-echo "=========================================="
-echo "Building 🥈 SILVER: $BRANCH2..."
-echo "=========================================="
-if ! git checkout "$BRANCH2" 2>/dev/null; then
-    echo "Error: Could not checkout branch $BRANCH2"
-    exit 1
-fi
+    # Check if build.gradle has the buildDirName support
+    if ! grep -q "buildDirName" build.gradle; then
+        echo "Error: build.gradle on branch $BRANCH2 doesn't have buildDirName support."
+        echo "Please add the buildDirName support to build.gradle on this branch."
+        echo "See build.gradle lines 17-23 for the required code."
+        exit 1
+    fi
 
-# Check if build.gradle has the buildDirName support
-if ! grep -q "buildDirName" build.gradle; then
-    echo "Error: build.gradle on branch $BRANCH2 doesn't have buildDirName support."
-    echo "Please add the buildDirName support to build.gradle on this branch."
-    echo "See build.gradle lines 17-23 for the required code."
-    exit 1
-fi
-
-# Ensure a clean build - clean both the branch-specific directory and default build
-echo "Cleaning previous builds..."
-./gradlew clean -PbuildDirName="$BUILD_DIR2" --quiet 2>/dev/null || true
-rm -rf "build-$BUILD_DIR2" 2>/dev/null || true
-rm -rf build/classes build/tests build/generated 2>/dev/null || true
-
-# Build with clean
-./gradlew clean build -PbuildDirName="$BUILD_DIR2" --quiet
-# Verify build output exists
-if [ ! -f "build-$BUILD_DIR2/classes/robotplayer/RobotPlayer.class" ]; then
-    echo "Warning: RobotPlayer.class not found after first build, rebuilding..."
-    ./gradlew clean -PbuildDirName="$BUILD_DIR2" --quiet
+    # Ensure a clean build - clean both the branch-specific directory and default build
+    echo "Cleaning previous builds..."
+    ./gradlew clean -PbuildDirName="$BUILD_DIR2" --quiet 2>/dev/null || true
     rm -rf "build-$BUILD_DIR2" 2>/dev/null || true
-    ./gradlew build -PbuildDirName="$BUILD_DIR2"
+    rm -rf build/classes build/tests build/generated 2>/dev/null || true
+
+    # Build with clean
+    ./gradlew clean build -PbuildDirName="$BUILD_DIR2" --quiet
+    # Verify build output exists
     if [ ! -f "build-$BUILD_DIR2/classes/robotplayer/RobotPlayer.class" ]; then
-        echo "Error: Build still incomplete after rebuild"
+        echo "Warning: RobotPlayer.class not found after first build, rebuilding..."
+        ./gradlew clean -PbuildDirName="$BUILD_DIR2" --quiet
+        rm -rf "build-$BUILD_DIR2" 2>/dev/null || true
+        ./gradlew build -PbuildDirName="$BUILD_DIR2"
+        if [ ! -f "build-$BUILD_DIR2/classes/robotplayer/RobotPlayer.class" ]; then
+            echo "Error: Build still incomplete after rebuild"
+            exit 1
+        fi
+    fi
+    echo "✓ Built Team B ($BRANCH2) -> build-$BUILD_DIR2/ (verified RobotPlayer.class exists)"
+    echo ""
+else
+    echo "Skipping builds (--skip-build flag set)"
+    echo "Verifying existing builds..."
+    
+    # Verify that builds exist
+    if [ ! -f "build-$BUILD_DIR1/classes/robotplayer/RobotPlayer.class" ]; then
+        echo "Error: Build for $BRANCH1 not found at build-$BUILD_DIR1/classes/robotplayer/RobotPlayer.class"
+        echo "Please run without --skip-build first to create the builds."
         exit 1
     fi
+    if [ ! -f "build-$BUILD_DIR2/classes/robotplayer/RobotPlayer.class" ]; then
+        echo "Error: Build for $BRANCH2 not found at build-$BUILD_DIR2/classes/robotplayer/RobotPlayer.class"
+        echo "Please run without --skip-build first to create the builds."
+        exit 1
+    fi
+    echo "✓ Existing builds verified"
+    echo ""
 fi
-echo "✓ Built 🥈 SILVER ($BRANCH2) -> build-$BUILD_DIR2/ (verified RobotPlayer.class exists)"
-echo ""
 
 # Switch back to branch 1 before running the match (matching the working flow)
-echo "Switching back to $BRANCH1 to run match..."
-if ! git checkout "$BRANCH1" 2>/dev/null; then
-    echo "Error: Could not checkout branch $BRANCH1"
-    exit 1
+if [ "$SKIP_BUILD" = false ]; then
+    echo "Switching back to $BRANCH1 to run match..."
+    if ! git checkout "$BRANCH1" 2>/dev/null; then
+        echo "Error: Could not checkout branch $BRANCH1"
+        exit 1
+    fi
 fi
 
 # Use relative paths for class locations (matching the working flow)
@@ -164,7 +193,7 @@ fi
 # Note: We're now on branch 1, so the run task will build branch 1 to default build/
 # but we override class locations to use the pre-built branch-specific directories
 echo "=========================================="
-echo "Running match: $BRANCH1 (🥇 GOLD) vs $BRANCH2 (🥈 SILVER) on $MAP"
+echo "Running match: $BRANCH1 (Team A) vs $BRANCH2 (Team B) on $MAP"
 echo "=========================================="
 echo ""
 
@@ -184,8 +213,8 @@ echo ""
     echo "Branch Scrimmage Results"
     echo "=========================================="
     echo "Date: $(date)"
-    echo "🥇 GOLD: $BRANCH1"
-    echo "🥈 SILVER: $BRANCH2"
+    echo "Team A: $BRANCH1"
+    echo "Team B: $BRANCH2"
     echo "Map: $MAP"
     echo "=========================================="
     echo ""
@@ -239,15 +268,13 @@ if [ -f "$OUTPUT_FILE" ]; then
     if echo "$WINNER_LINE" | grep -q "(A)"; then
         WINNER_TEAM="A"
         WINNER_BRANCH="$BRANCH1"
-        WINNER_LABEL="🥇 GOLD"
     elif echo "$WINNER_LINE" | grep -q "(B)"; then
         WINNER_TEAM="B"
         WINNER_BRANCH="$BRANCH2"
-        WINNER_LABEL="🥈 SILVER"
     fi
     
     if [ -n "$WINNER_TEAM" ]; then
-        WINNER_INFO="  🏆 Winner: Team $WINNER_TEAM ($WINNER_LABEL - $WINNER_BRANCH)"
+        WINNER_INFO="  Winner: Team $WINNER_TEAM ($WINNER_BRANCH)"
     fi
 fi
 
@@ -255,13 +282,13 @@ echo ""
 echo "=========================================="
 if [ $MATCH_EXIT_CODE -eq 0 ]; then
     echo "✓ Match complete!"
-    echo "  🥇 GOLD (Team A): $BRANCH1"
-    echo "  🥈 SILVER (Team B): $BRANCH2"
+    echo "  Team A: $BRANCH1"
+    echo "  Team B: $BRANCH2"
     if [ -n "$WINNER_INFO" ]; then
         echo "$WINNER_INFO"
     fi
-    echo "  📄 Results saved to: $OUTPUT_FILE"
-    echo "  🎮 Replay saved to: matches/"
+    echo "  Results saved to: $OUTPUT_FILE"
+    echo "  Replay saved to: matches/"
 else
     echo "✗ Match failed (exit code: $MATCH_EXIT_CODE)"
     echo "  Check output file for details: $OUTPUT_FILE"
