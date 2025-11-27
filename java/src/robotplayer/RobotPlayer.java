@@ -32,7 +32,7 @@ public class RobotPlayer {
      * Global spawn counter tracked via messages.
      * Towers broadcast the next spawn index after building.
      */
-    static int globalSpawnCounter = -1;
+    public static int globalSpawnCounter = -1;
 
     /**
      * Tower saving state: tracks whether tower should halt production to save chips.
@@ -40,14 +40,14 @@ public class RobotPlayer {
      * Set to false when chips >= 1400 (buffer safety mechanism - protects 1000 chips needed for construction).
      * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
      */
-    static boolean savingChips = false;
+    public static boolean savingChips = false;
 
     /**
      * Last round when TOWER_BUILT message was relayed by this tower.
      * Used for deduplication to prevent multiple relays in the same round (conserves message budget).
      * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
      */
-    static int lastTowerBuiltRound = -1;
+    public static int lastTowerBuiltRound = -1;
 
     /**
      * Best estimate of global Splasher count from messages.
@@ -55,7 +55,7 @@ public class RobotPlayer {
      * Each tower maintains its own estimate based on received messages.
      * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
      */
-    static int globalSplasherCount = -1;
+    public static int globalSplasherCount = -1;
 
     /**
      * Best estimate of global Mopper count from messages.
@@ -63,7 +63,7 @@ public class RobotPlayer {
      * Each tower maintains its own estimate based on received messages.
      * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
      */
-    static int globalMopperCount = -1;
+    public static int globalMopperCount = -1;
 
     /**
      * Best estimate of global Money Tower count from messages.
@@ -72,7 +72,7 @@ public class RobotPlayer {
      * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
      * Initialized to 1 to reflect the starting Money Tower (Level 2) that each team begins with.
      */
-    static int globalMoneyTowerCount = 1;
+    public static int globalMoneyTowerCount = 1;
 
     /**
      * Best estimate of global Paint Tower count from messages.
@@ -81,7 +81,7 @@ public class RobotPlayer {
      * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
      * Initialized to 1 to reflect the starting Paint Tower (Level 2) that each team begins with.
      */
-    static int globalPaintTowerCount = 1;
+    public static int globalPaintTowerCount = 1;
 
     /**
      * Best estimate of global Defense Tower count from messages.
@@ -90,14 +90,14 @@ public class RobotPlayer {
      * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
      * Initialized to 0 as teams start with no Defense Towers.
      */
-    static int globalDefenseTowerCount = 0;
+    public static int globalDefenseTowerCount = 0;
 
     /**
      * Flag to track if this tower has already broadcasted its type count.
      * Used to ensure newly built towers broadcast their type count on first turn.
      * Note: Static variables in Battlecode are NOT shared between robots - each robot has its own copy.
      */
-    static boolean hasBroadcastedTowerType = false;
+    public static boolean hasBroadcastedTowerType = false;
 
     /**
      * Get the current global Money Tower count.
@@ -183,7 +183,7 @@ public class RobotPlayer {
      * import at the top of this file. Here, we *seed* the RNG with a constant number (6147); this makes sure
      * we get the same sequence of numbers every time this code is run. This is very useful for debugging!
      */
-    static final Random rng = new Random(6147);
+    public static final Random rng = new Random(6147);
 
 
     /**
@@ -222,7 +222,15 @@ public class RobotPlayer {
                         }
                         break; 
                     case MOPPER: runMopper(rc); break;
-                    case SPLASHER: runSplasher(rc); break; 
+                    case SPLASHER: runSplasher(rc); break;
+                    case LEVEL_ONE_PAINT_TOWER:
+                    case LEVEL_TWO_PAINT_TOWER:
+                    case LEVEL_THREE_PAINT_TOWER:
+                        UnitHandler towerHandler = UnitHandlerFactory.create(rc);
+                        if (towerHandler != null) {
+                            towerHandler.run(rc);
+                        }
+                        break;
                     default: runTower(rc); break;
                     }
                 //}

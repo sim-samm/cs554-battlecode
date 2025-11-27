@@ -49,6 +49,11 @@ public class UnitHandlerFactory {
             case SOLDIER:
                 handler = new SoldierHandler();
                 break;
+            case LEVEL_ONE_PAINT_TOWER:
+            case LEVEL_TWO_PAINT_TOWER:
+            case LEVEL_THREE_PAINT_TOWER:
+                handler = new PaintTowerHandler();
+                break;
             // Other unit types will be added in future refactoring steps
             default:
                 // Return null for unsupported types

@@ -85,6 +85,32 @@ public final class TowerUtils {
     }
 
     /**
+     * Returns the level of a tower type (1, 2, or 3).
+     * Works for Paint, Money, and Defense towers.
+     * 
+     * @param type The UnitType to check
+     * @return The tower level (1, 2, or 3), or 0 if not a tower type
+     */
+    public static int getTowerLevel(UnitType type) {
+        if (type == UnitType.LEVEL_THREE_PAINT_TOWER || 
+            type == UnitType.LEVEL_THREE_MONEY_TOWER || 
+            type == UnitType.LEVEL_THREE_DEFENSE_TOWER) {
+            return 3;
+        }
+        if (type == UnitType.LEVEL_TWO_PAINT_TOWER || 
+            type == UnitType.LEVEL_TWO_MONEY_TOWER || 
+            type == UnitType.LEVEL_TWO_DEFENSE_TOWER) {
+            return 2;
+        }
+        if (type == UnitType.LEVEL_ONE_PAINT_TOWER || 
+            type == UnitType.LEVEL_ONE_MONEY_TOWER || 
+            type == UnitType.LEVEL_ONE_DEFENSE_TOWER) {
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
      * Counts nearby towers of a specific type within sensor range.
      * 
      * @param rc The RobotController instance

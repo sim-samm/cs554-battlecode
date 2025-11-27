@@ -1,6 +1,7 @@
 package robotplayer;
 
 import battlecode.common.*;
+import robotplayer.common.TowerUtils;
 
 public class PaintTowerFunctions {
     // Paint generation per turn at each level (for indicator/display).
@@ -30,10 +31,7 @@ public class PaintTowerFunctions {
 
     // Returns this tower's current level: 1, 2, or 3.
     private static int getTowerLevel(RobotController rc) {
-        UnitType type = rc.getType();
-        if (type == UnitType.LEVEL_THREE_PAINT_TOWER) return 3;
-        if (type == UnitType.LEVEL_TWO_PAINT_TOWER) return 2;
-        return 1;
+        return TowerUtils.getTowerLevel(rc.getType());
     }
 
     // Updates indicator string for tower level, paints per turn, and active saving state.
@@ -49,61 +47,61 @@ public class PaintTowerFunctions {
     // Aggressively attempts to upgrade if resources allow. Towers upgrade as soon as eligible unless saving.
     // After a successful upgrade, broadcast TOWER_BUILT (3333) and a paint-tower-count message to help propagation.
     private static void attemptUpgrade(RobotController rc) throws GameActionException {
-        /* 
         int level = getTowerLevel(rc);
         if (level >= 3) return; // already max
+
+        if (!canUpgradeWithSafetyBuffer(rc, level)) return;
 
         MapLocation myLoc = rc.getLocation();
         if (!rc.canUpgradeTower(myLoc)) return;
 
         try {
             rc.upgradeTower(myLoc);
-            // Update indicator/log
             rc.setIndicatorString("Paint Tower Upgraded to L" + (level + 1));
             System.out.println("Upgraded Paint Tower at " + myLoc + " to L" + (level + 1));
-
-            // Let other towers know a tower-related event occurred so saving state resets
-            try {
-                rc.broadcastMessage(3333); // TOWER_BUILT-like signal to unfreeze saving
-            } catch (Exception e) {
-                // best-effort
-            }
-
-            // Rebroadcast paint-tower count to help propagation (use current estimate from RobotPlayer)
-            try {
-                int paintCount = Math.max(RobotPlayer.getGlobalPaintTowerCount(), 1);
-                rc.broadcastMessage(7000 + paintCount);
-            } catch (Exception e) {
-                // best-effort
-            }
+            broadcastTowerUpgrade(rc);
+            broadcastPaintTowerCount(rc);
         } catch (GameActionException e) {
-            // upgrade failed (resources / bytecode) — leave indicator as-is
             System.out.println("[PAINT UPGRADE FAILED] " + e.getMessage());
         }
     }
-*/
-
-    int level = getTowerLevel(rc);
-    if (level >= 3) return; // already max
-
-    // Safety buffer (tunable): require this many extra chips above nominal upgrade need
-    final int SAFETY_BUFFER = 500;
-    final int NOMINAL_UPGRADE_COST = 1000; // adjust if your rules differ
-    if (rc.getChips() < NOMINAL_UPGRADE_COST + SAFETY_BUFFER) return;
-
-    MapLocation myLoc = rc.getLocation();
-    if (!rc.canUpgradeTower(myLoc)) return;
-
-    try {
-        rc.upgradeTower(myLoc);
-        rc.setIndicatorString("Paint Tower Upgraded to L" + (level + 1));
-        System.out.println("Upgraded Paint Tower at " + myLoc + " to L" + (level + 1));
-        // best-effort broadcasts
-        try { rc.broadcastMessage(3333); } catch (Exception ignored) {}
-        try { rc.broadcastMessage(7000 + Math.max(RobotPlayer.getGlobalPaintTowerCount(), 1)); } catch (Exception ignored) {}
-    } catch (GameActionException e) {
-        System.out.println("[PAINT UPGRADE FAILED] " + e.getMessage());
+    
+    /**
+     * Check if tower can upgrade with safety buffer.
+     * @param rc RobotController instance
+     * @param level Current tower level
+     * @return true if can upgrade with safety buffer
+     */
+    private static boolean canUpgradeWithSafetyBuffer(RobotController rc, int level) {
+        // Safety buffer (tunable): require this many extra chips above nominal upgrade need
+        final int SAFETY_BUFFER = 500;
+        final int NOMINAL_UPGRADE_COST = 1000; // adjust if your rules differ
+        return rc.getChips() >= NOMINAL_UPGRADE_COST + SAFETY_BUFFER;
     }
+    
+    /**
+     * Broadcast tower upgrade event (TOWER_BUILT message).
+     * @param rc RobotController instance
+     */
+    private static void broadcastTowerUpgrade(RobotController rc) {
+        try {
+            rc.broadcastMessage(3333);
+        } catch (Exception ignored) {
+            // best-effort
+        }
+    }
+    
+    /**
+     * Broadcast paint tower count update.
+     * @param rc RobotController instance
+     */
+    private static void broadcastPaintTowerCount(RobotController rc) {
+        try {
+            int paintCount = Math.max(RobotPlayer.getGlobalPaintTowerCount(), 1);
+            rc.broadcastMessage(7000 + paintCount);
+        } catch (Exception ignored) {
+            // best-effort
+        }
     }
 
 }
