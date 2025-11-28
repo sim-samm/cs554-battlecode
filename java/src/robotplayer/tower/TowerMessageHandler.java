@@ -3,34 +3,61 @@ package robotplayer.tower;
 import battlecode.common.*;
 import robotplayer.RobotPlayer;
 
+import static robotplayer.tower.MessageConstants.*;
+
 /**
- * Handles message processing and broadcasting for towers.
+ * Facade for tower message processing and broadcasting.
+ * Delegates to specialized handlers while maintaining backward-compatible public API.
  */
 public class TowerMessageHandler {
     
-    /**
-     * Message range configuration for count updates.
-     * Format: {min, max, base} for each range
-     */
-    private static final int[][] COUNT_UPDATE_RANGES = {
-        {4000, 5000, 4000},  // Splasher: min, max, base
-        {5000, 6000, 5000},  // Mopper: min, max, base
-        {6000, 7000, 6000},  // Money Tower: min, max, base
-        {7000, 8000, 7000},  // Paint Tower: min, max, base
-        {8000, 9000, 8000}   // Defense Tower: min, max, base
-    };
-
-    /**
-     * Global count type names for count updates.
-     */
-    private static final String[] COUNT_TYPE_NAMES = {
-        "SPLASHER", "MOPPER", "TOWER", "TOWER", "TOWER"
-    };
-    
-    private final TowerQuotaManager quotaManager;
+    private final TowerControlMessageHandler controlHandler;
+    private final TowerCountUpdater countUpdater;
+    private final TowerCountBroadcaster countBroadcaster;
     
     public TowerMessageHandler(TowerQuotaManager quotaManager) {
-        this.quotaManager = quotaManager;
+        this.controlHandler = new TowerControlMessageHandler();
+        this.countUpdater = new TowerCountUpdater();
+        this.countBroadcaster = new TowerCountBroadcaster(quotaManager);
+    }
+    
+    /**
+     * Safely broadcast a message, catching GameActionException specifically.
+     * @param rc RobotController instance
+     * @param messageValue Message value to broadcast
+     * @param context Context description for logging
+     * @param towerID ID of the tower
+     * @param errorPrefix Prefix for error logging
+     */
+    private void safeBroadcast(RobotController rc, int messageValue, String context, 
+                               int towerID, String errorPrefix) {
+        try {
+            rc.broadcastMessage(messageValue);
+        } catch (GameActionException e) {
+            System.out.println("[" + errorPrefix + "] Tower #" + towerID + 
+                             " failed to broadcast " + context + ": " + e.getMessage());
+        }
+    }
+    
+    /**
+     * Get tower count message value for a newly built tower.
+     * @param towerType The type of tower
+     * @return Array with [messageValue, isNewTower] or null if not applicable
+     */
+    private int[] getNewTowerMessageValue(UnitType towerType) {
+        switch (towerType) {
+            case LEVEL_ONE_MONEY_TOWER:
+                int currentMoneyCount = Math.max(RobotPlayer.globalMoneyTowerCount, 1);
+                return new int[]{MONEY_TOWER_BASE + (currentMoneyCount + 1), 1};
+            case LEVEL_ONE_PAINT_TOWER:
+                int currentPaintCount = Math.max(RobotPlayer.globalPaintTowerCount, 1);
+                return new int[]{PAINT_TOWER_BASE + (currentPaintCount + 1), 1};
+            case LEVEL_ONE_DEFENSE_TOWER:
+                int currentDefenseCount = Math.max(RobotPlayer.globalDefenseTowerCount, 0);
+                return new int[]{DEFENSE_TOWER_BASE + (currentDefenseCount + 1), 1};
+            default:
+                return null;
+        }
     }
     
     /**
@@ -41,47 +68,21 @@ public class TowerMessageHandler {
      * @param roundNum Current round number
      */
     public void handleNewTowerBroadcast(RobotController rc, int towerID, int roundNum) throws GameActionException {
-        // New Tower Self-Broadcast: If this is a newly built tower (Level 1) and we haven't broadcasted yet,
-        // broadcast our type count immediately to propagate the update to all towers
-        // This ensures newly built towers immediately inform all other towers of their existence
-        if (!RobotPlayer.hasBroadcastedTowerType) {
-            UnitType towerType = rc.getType();
-            int towerCountMessageValue = -1;
-            boolean isNewTower = false;
-            
-            // Check if this is a Level 1 tower (newly built, not starting tower)
-            if (towerType == UnitType.LEVEL_ONE_MONEY_TOWER) {
-                isNewTower = true;
-                // Get current count and add 1 for broadcast (this tower is now part of the count)
-                // Use max to ensure we don't go below 1 (starting state)
-                int currentMoneyCount = Math.max(RobotPlayer.globalMoneyTowerCount, 1);
-                towerCountMessageValue = 6000 + (currentMoneyCount + 1);
-            } else if (towerType == UnitType.LEVEL_ONE_PAINT_TOWER) {
-                isNewTower = true;
-                // Get current count and add 1 for broadcast (this tower is now part of the count)
-                // Use max to ensure we don't go below 1 (starting state)
-                int currentPaintCount = Math.max(RobotPlayer.globalPaintTowerCount, 1);
-                towerCountMessageValue = 7000 + (currentPaintCount + 1);
-            } else if (towerType == UnitType.LEVEL_ONE_DEFENSE_TOWER) {
-                isNewTower = true;
-                // Get current count and add 1 for broadcast (this tower is now part of the count)
-                int currentDefenseCount = Math.max(RobotPlayer.globalDefenseTowerCount, 0);
-                towerCountMessageValue = 8000 + (currentDefenseCount + 1);
-            }
-            
-            // Broadcast if this is a newly built tower
-            if (isNewTower && towerCountMessageValue >= 6000 && towerCountMessageValue < 9000) {
-                try {
-                    rc.broadcastMessage(towerCountMessageValue);
-                    RobotPlayer.hasBroadcastedTowerType = true;
-                    System.out.println("[TOWER_SELF_BROADCAST] Tower #" + towerID + " (newly built " + towerType + ") broadcasted type count update (value: " + towerCountMessageValue + ") at round " + roundNum);
-                } catch (Exception e) {
-                    System.out.println("[TOWER_SELF_BROADCAST] Tower #" + towerID + " failed to broadcast type count: " + e.getMessage());
-                }
-            } else {
-                // Not a newly built tower (Level 2 or 3 starting tower) - mark as broadcasted to skip check
-                RobotPlayer.hasBroadcastedTowerType = true;
-            }
+        if (RobotPlayer.hasBroadcastedTowerType) {
+            return;
+        }
+        
+        UnitType towerType = rc.getType();
+        int[] result = getNewTowerMessageValue(towerType);
+        
+        if (result != null && result[0] >= MONEY_TOWER_MIN && result[0] < DEFENSE_TOWER_MAX) {
+            safeBroadcast(rc, result[0], "tower type count", towerID, "TOWER_SELF_BROADCAST");
+            RobotPlayer.hasBroadcastedTowerType = true;
+            System.out.println("[TOWER_SELF_BROADCAST] Tower #" + towerID + 
+                             " (newly built " + towerType + ") broadcasted type count update " +
+                             "(value: " + result[0] + ") at round " + roundNum);
+        } else {
+            RobotPlayer.hasBroadcastedTowerType = true;
         }
     }
 
@@ -90,23 +91,14 @@ public class TowerMessageHandler {
      * @param rc RobotController instance
      */
     public void handleSaveChipsMessage(RobotController rc) {
-        if (!RobotPlayer.savingChips) {
-            RobotPlayer.savingChips = true;
-            try {
-                rc.broadcastMessage(1111);
-            } catch (Exception e) {
-                // Silent fail - message propagation is best-effort
-            }
-        }
+        controlHandler.handleSaveChipsMessage(rc);
     }
 
     /**
      * Handle STOP_SAVING message (2222).
      */
     public void handleStopSavingMessage() {
-        if (RobotPlayer.savingChips) {
-            RobotPlayer.savingChips = false;
-        }
+        controlHandler.handleStopSavingMessage();
     }
 
     /**
@@ -115,29 +107,7 @@ public class TowerMessageHandler {
      * @param roundNum Current round number
      */
     public void handleTowerBuiltMessage(RobotController rc, int roundNum) {
-        int currentChipsForTowerBuilt = rc.getChips();
-        boolean shouldRelay = (RobotPlayer.lastTowerBuiltRound != roundNum);
-        
-        if (RobotPlayer.savingChips) {
-            RobotPlayer.savingChips = false;
-        }
-        
-        if (shouldRelay) {
-            try {
-                rc.broadcastMessage(3333);
-                RobotPlayer.lastTowerBuiltRound = roundNum;
-            } catch (Exception e) {
-                // Silent fail - message propagation is best-effort
-            }
-        }
-        
-        if (currentChipsForTowerBuilt >= 1000) {
-            try {
-                rc.broadcastMessage(2222);
-            } catch (Exception e) {
-                // Silent fail - message propagation is best-effort
-            }
-        }
+        controlHandler.handleTowerBuiltMessage(rc, roundNum);
     }
 
     /**
@@ -146,86 +116,19 @@ public class TowerMessageHandler {
      * @param msgValue Message value
      * @param roundNum Current round number
      */
-    public void handleControlMessage(RobotController rc, int msgValue, int roundNum) throws GameActionException {
-        if (msgValue == 1111) {
-            handleSaveChipsMessage(rc);
-        } else if (msgValue == 2222) {
-            handleStopSavingMessage();
-        } else if (msgValue == 3333) {
-            handleTowerBuiltMessage(rc, roundNum);
-        }
+    public void handleControlMessage(RobotController rc, int msgValue, int roundNum) {
+        controlHandler.handleControlMessage(rc, msgValue, roundNum);
     }
 
     /**
-     * Update a global count from a message if the new value is higher.
-     * @param msgValue Message value
-     * @param baseValue Base value to subtract from message (e.g., 4000 for Splasher)
-     * @param currentGlobalCount Current global count
-     * @param senderID ID of the message sender
-     * @param towerID ID of the tower
-     * @param roundNum Current round number
-     * @param countType Type name for logging
-     * @return New global count value, or current if not updated
-     */
-    private int updateGlobalCount(int msgValue, int baseValue, int currentGlobalCount, 
-                                                    int senderID, int towerID, int roundNum, String countType) {
-        int countFromMessage = msgValue - baseValue;
-        if (countFromMessage > currentGlobalCount) {
-            System.out.println("[" + countType + "_COUNT] Tower #" + towerID + " updated global " + countType + " count from message: " + countFromMessage + " (from #" + senderID + " at round " + roundNum + ")");
-            return countFromMessage;
-        }
-        return currentGlobalCount;
-    }
-
-    /**
-     * Update global count for a specific range.
-     * @param rangeIndex Index in the ranges array
-     * @param msgValue Message value
-     * @param base Base value to subtract
-     * @param senderID Sender ID
-     * @param towerID Tower ID
-     * @param roundNum Round number
-     * @param countType Type name for logging
-     */
-    private void updateCountForRange(int rangeIndex, int msgValue, int base, 
-                                                 int senderID, int towerID, int roundNum, String countType) {
-        switch (rangeIndex) {
-            case 0: // Splasher
-                RobotPlayer.globalSplasherCount = updateGlobalCount(msgValue, base, RobotPlayer.globalSplasherCount, senderID, towerID, roundNum, countType);
-                break;
-            case 1: // Mopper
-                RobotPlayer.globalMopperCount = updateGlobalCount(msgValue, base, RobotPlayer.globalMopperCount, senderID, towerID, roundNum, countType);
-                break;
-            case 2: // Money Tower
-                RobotPlayer.globalMoneyTowerCount = updateGlobalCount(msgValue, base, RobotPlayer.globalMoneyTowerCount, senderID, towerID, roundNum, countType);
-                break;
-            case 3: // Paint Tower
-                RobotPlayer.globalPaintTowerCount = updateGlobalCount(msgValue, base, RobotPlayer.globalPaintTowerCount, senderID, towerID, roundNum, countType);
-                break;
-            case 4: // Defense Tower
-                RobotPlayer.globalDefenseTowerCount = updateGlobalCount(msgValue, base, RobotPlayer.globalDefenseTowerCount, senderID, towerID, roundNum, countType);
-                break;
-        }
-    }
-
-    /**
-     * Handle count update messages (4000-8999) using lookup table.
+     * Handle count update messages (4000-8999).
      * @param msgValue Message value
      * @param senderID ID of the message sender
      * @param towerID ID of the tower
      * @param roundNum Current round number
      */
     public void handleCountUpdateMessage(int msgValue, int senderID, int towerID, int roundNum) {
-        for (int i = 0; i < COUNT_UPDATE_RANGES.length; i++) {
-            int min = COUNT_UPDATE_RANGES[i][0];
-            int max = COUNT_UPDATE_RANGES[i][1];
-            int base = COUNT_UPDATE_RANGES[i][2];
-            
-            if (msgValue >= min && msgValue < max) {
-                updateCountForRange(i, msgValue, base, senderID, towerID, roundNum, COUNT_TYPE_NAMES[i]);
-                return;
-            }
-        }
+        countUpdater.handleCountUpdateMessage(msgValue, senderID, towerID, roundNum);
     }
 
     /**
@@ -247,12 +150,12 @@ public class TowerMessageHandler {
             handleControlMessage(rc, msgValue, roundNum);
             
             // Handle count update messages (4000-8999)
-            if (msgValue >= 4000 && msgValue < 9000) {
+            if (msgValue >= COUNT_UPDATE_MIN && msgValue < COUNT_UPDATE_MAX) {
                 handleCountUpdateMessage(msgValue, senderID, towerID, roundNum);
             }
             
             // Messages with values 0-999 are global spawn counter updates
-            if (msgValue >= 0 && msgValue < 1000) {
+            if (msgValue >= SPAWN_COUNTER_MIN && msgValue < SPAWN_COUNTER_MAX) {
                 if (msgValue > maxCounterFromMessages) {
                     maxCounterFromMessages = msgValue;
                 }
@@ -269,33 +172,7 @@ public class TowerMessageHandler {
      * @param roundNum Current round number
      */
     public void broadcastSplasherCount(RobotController rc, int towerID, int roundNum) throws GameActionException {
-        // Broadcast local Splasher count periodically for coordination
-        // Use message values 4000-4999 to encode Splasher count (4000 + count)
-        int localSplasherCount = quotaManager.countNearbySplashers(rc);
-        int localTowerCount = quotaManager.countNearbyTowers(rc);
-        // Aggregate: local Splashers + estimate from global count
-        int aggregatedCount = Math.max(localSplasherCount, RobotPlayer.globalSplasherCount >= 0 ? RobotPlayer.globalSplasherCount : 0);
-        int splasherCountMessageValue = 4000 + aggregatedCount;
-        
-        // Only broadcast if we have a meaningful count to share
-        if (aggregatedCount > 0 || localTowerCount > 0) {
-            try {
-                // Broadcast to nearby towers who can relay it
-                RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
-                for (RobotInfo tower : nearbyTowers) {
-                    if (rc.canSendMessage(tower.location, splasherCountMessageValue)) {
-                        rc.sendMessage(tower.location, splasherCountMessageValue);
-                    }
-                }
-                // Also broadcast globally if we have significant updates
-                if (aggregatedCount > (RobotPlayer.globalSplasherCount >= 0 ? RobotPlayer.globalSplasherCount : 0)) {
-                    rc.broadcastMessage(splasherCountMessageValue);
-                    System.out.println("[SPLASHER_COUNT] Tower #" + towerID + " broadcasted Splasher count: " + aggregatedCount + " (local: " + localSplasherCount + ") at round " + roundNum);
-                }
-            } catch (Exception e) {
-                System.out.println("[SPLASHER_COUNT] Tower #" + towerID + " failed to broadcast Splasher count: " + e.getMessage());
-            }
-        }
+        countBroadcaster.broadcastSplasherCount(rc, towerID, roundNum);
     }
 
     /**
@@ -306,33 +183,7 @@ public class TowerMessageHandler {
      * @param roundNum Current round number
      */
     public void broadcastMopperCount(RobotController rc, int towerID, int roundNum) throws GameActionException {
-        // Broadcast local Mopper count periodically for coordination
-        // Use message values 5000-5999 to encode Mopper count (5000 + count)
-        int localMopperCount = quotaManager.countNearbyMoppers(rc);
-        int localTowerCount = quotaManager.countNearbyTowers(rc);
-        // Aggregate: local Moppers + estimate from global count
-        int aggregatedMopperCount = Math.max(localMopperCount, RobotPlayer.globalMopperCount >= 0 ? RobotPlayer.globalMopperCount : 0);
-        int mopperCountMessageValue = 5000 + aggregatedMopperCount;
-        
-        // Only broadcast if we have a meaningful count to share
-        if (aggregatedMopperCount > 0 || localTowerCount > 0) {
-            try {
-                // Broadcast to nearby towers who can relay it
-                RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
-                for (RobotInfo tower : nearbyTowers) {
-                    if (rc.canSendMessage(tower.location, mopperCountMessageValue)) {
-                        rc.sendMessage(tower.location, mopperCountMessageValue);
-                    }
-                }
-                // Also broadcast globally if we have significant updates
-                if (aggregatedMopperCount > (RobotPlayer.globalMopperCount >= 0 ? RobotPlayer.globalMopperCount : 0)) {
-                    rc.broadcastMessage(mopperCountMessageValue);
-                    System.out.println("[MOPPER_COUNT] Tower #" + towerID + " broadcasted Mopper count: " + aggregatedMopperCount + " (local: " + localMopperCount + ") at round " + roundNum);
-                }
-            } catch (Exception e) {
-                System.out.println("[MOPPER_COUNT] Tower #" + towerID + " failed to broadcast Mopper count: " + e.getMessage());
-            }
-        }
+        countBroadcaster.broadcastMopperCount(rc, towerID, roundNum);
     }
 
     /**
@@ -341,14 +192,7 @@ public class TowerMessageHandler {
      * @param messageValue Message value to send
      */
     public void sendToNearbyTowers(RobotController rc, int messageValue) throws GameActionException {
-        RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
-        if (nearbyTowers != null) {
-            for (RobotInfo tower : nearbyTowers) {
-                if (tower != null && tower.location != null && rc.canSendMessage(tower.location, messageValue)) {
-                    rc.sendMessage(tower.location, messageValue);
-                }
-            }
-        }
+        countBroadcaster.sendToNearbyTowers(rc, messageValue);
     }
 
     /**
@@ -361,19 +205,7 @@ public class TowerMessageHandler {
      * @return true if should broadcast
      */
     public boolean shouldBroadcast(int roundNum, int aggregatedCount, int globalCount, int initialCount) {
-        // Broadcast on round 0
-        if (roundNum == 0) {
-            return true;
-        }
-        
-        // Broadcast when counts match initial state (for initial propagation)
-        if (aggregatedCount == initialCount && globalCount == initialCount) {
-            return true;
-        }
-        
-        // Broadcast when aggregated count is greater than global count (significant update)
-        int effectiveGlobalCount = (globalCount >= 0) ? globalCount : 0;
-        return aggregatedCount > effectiveGlobalCount;
+        return countBroadcaster.shouldBroadcast(roundNum, aggregatedCount, globalCount, initialCount);
     }
 
     /**
@@ -392,19 +224,10 @@ public class TowerMessageHandler {
      */
     public void broadcastSingleTowerCount(RobotController rc, int towerID, int roundNum, int messageValue, 
                                                   int aggregatedCount, int localCount, int globalCount, 
-                                                  int minValue, int maxValue, String towerTypeName, int initialCount) {
-        try {
-            sendToNearbyTowers(rc, messageValue);
-            
-            if (messageValue >= minValue && messageValue < maxValue) {
-                if (shouldBroadcast(roundNum, aggregatedCount, globalCount, initialCount)) {
-                    rc.broadcastMessage(messageValue);
-                    System.out.println("[TOWER_COUNT] Tower #" + towerID + " broadcasted " + towerTypeName + " Tower count: " + aggregatedCount + " (local: " + localCount + ") at round " + roundNum);
-                }
-            }
-        } catch (Exception e) {
-            System.out.println("[TOWER_COUNT] Tower #" + towerID + " failed to broadcast " + towerTypeName + " Tower count: " + e.getMessage());
-        }
+                                                  int minValue, int maxValue, String towerTypeName, int initialCount) throws GameActionException {
+        countBroadcaster.broadcastSingleTowerCount(rc, towerID, roundNum, messageValue, 
+                                                   aggregatedCount, localCount, globalCount, 
+                                                   minValue, maxValue, towerTypeName, initialCount);
     }
 
     /**
@@ -415,31 +238,6 @@ public class TowerMessageHandler {
      * @param roundNum Current round number
      */
     public void broadcastTowerCounts(RobotController rc, int towerID, int roundNum) throws GameActionException {
-        // Broadcast local tower counts periodically for coordination
-        int localMoneyTowerCount = quotaManager.countNearbyMoneyTowers(rc);
-        int localPaintTowerCount = quotaManager.countNearbyPaintTowers(rc);
-        int localDefenseTowerCount = quotaManager.countNearbyDefenseTowers(rc);
-        
-        // Aggregate: local counts + estimates from global counts
-        int aggregatedMoneyCount = Math.max(localMoneyTowerCount, RobotPlayer.globalMoneyTowerCount >= 0 ? RobotPlayer.globalMoneyTowerCount : 0);
-        int aggregatedPaintCount = Math.max(localPaintTowerCount, RobotPlayer.globalPaintTowerCount >= 0 ? RobotPlayer.globalPaintTowerCount : 0);
-        int aggregatedDefenseCount = Math.max(localDefenseTowerCount, RobotPlayer.globalDefenseTowerCount >= 0 ? RobotPlayer.globalDefenseTowerCount : 0);
-        
-        int moneyTowerMessageValue = 6000 + aggregatedMoneyCount;
-        int paintTowerMessageValue = 7000 + aggregatedPaintCount;
-        int defenseTowerMessageValue = 8000 + aggregatedDefenseCount;
-        
-        // Broadcast Money Tower count (initial count = 1)
-        broadcastSingleTowerCount(rc, towerID, roundNum, moneyTowerMessageValue, aggregatedMoneyCount, 
-                                 localMoneyTowerCount, RobotPlayer.globalMoneyTowerCount, 6000, 7000, "Money", 1);
-        
-        // Broadcast Paint Tower count (initial count = 1)
-        broadcastSingleTowerCount(rc, towerID, roundNum, paintTowerMessageValue, aggregatedPaintCount, 
-                                 localPaintTowerCount, RobotPlayer.globalPaintTowerCount, 7000, 8000, "Paint", 1);
-        
-        // Broadcast Defense Tower count (initial count = 0)
-        broadcastSingleTowerCount(rc, towerID, roundNum, defenseTowerMessageValue, aggregatedDefenseCount, 
-                                 localDefenseTowerCount, RobotPlayer.globalDefenseTowerCount, 8000, 9000, "Defense", 0);
+        countBroadcaster.broadcastTowerCounts(rc, towerID, roundNum);
     }
 }
-
