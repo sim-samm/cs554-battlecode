@@ -12,6 +12,13 @@ import robotplayer.tower.*;
  */
 public abstract class BaseTowerHandler extends BaseUnitHandler {
     
+    /**
+     * High production threshold for autonomous production override.
+     * Towers with chips >= this threshold can produce regardless of global savingChips flag.
+     * Set significantly above the 1400 savings target to ensure only towers with massive surpluses override.
+     */
+    private static final int HIGH_PRODUCTION_THRESHOLD = 5000;
+    
     protected final TowerMessageHandler messageHandler;
     protected final TowerSavingManager savingManager;
     protected final TowerProductionManager productionManager;
@@ -58,21 +65,37 @@ public abstract class BaseTowerHandler extends BaseUnitHandler {
         Message[] messages = rc.readMessages(-1);
         int maxCounterFromMessages = messageHandler.processMessages(rc, messages, towerID, roundNum);
         
-        // Phase 2: Broadcasting (periodic)
-        if (roundNum % 10 == 0) {
-            messageHandler.broadcastSplasherCount(rc, towerID, roundNum);
-            messageHandler.broadcastMopperCount(rc, towerID, roundNum);
-            messageHandler.broadcastTowerCounts(rc, towerID, roundNum);
-        }
-        
-        // Phase 3: Saving Management
+        // Phase 2: Saving Management (before periodic broadcasts to prioritize control messages)
         savingManager.manageSaving(rc);
+        
+        // Phase 3: Broadcasting (periodic) - deferred after saving management
+        // Only broadcast if we're not in a critical saving state that needs control messages
+        // This helps prevent message congestion that blocks STOP_SAVING broadcasts
+        if (roundNum % 10 == 0) {
+            // Attempt periodic broadcasts, but they're lower priority than control messages
+            // If they fail due to message limits, that's acceptable
+            try {
+                messageHandler.broadcastSplasherCount(rc, towerID, roundNum);
+            } catch (GameActionException e) {
+                // Non-critical, skip if message limit reached
+            }
+            try {
+                messageHandler.broadcastMopperCount(rc, towerID, roundNum);
+            } catch (GameActionException e) {
+                // Non-critical, skip if message limit reached
+            }
+            try {
+                messageHandler.broadcastTowerCounts(rc, towerID, roundNum);
+            } catch (GameActionException e) {
+                // Non-critical, skip if message limit reached
+            }
+        }
         
         // Calculate spawn index (updates globalSpawnCounter)
         spawnCoordinator.calculateSpawnIndex(rc, maxCounterFromMessages, towerLoc, roundNum);
         
         // Phase 4: Production
-        if (!RobotPlayer.savingChips) {
+        if (shouldProduceUnits(rc)) {
             if (!savingManager.checkPaintSaving(rc)) {
                 // Early exit for paint saving
                 String indicator = indicatorBuilder.buildIndicator(rc);
@@ -87,6 +110,40 @@ public abstract class BaseTowerHandler extends BaseUnitHandler {
         String indicator = indicatorBuilder.buildIndicator(rc);
         rc.setIndicatorString(indicator);
         runTowerSpecificLogic(rc);
+    }
+    
+    /**
+     * Determine if units should be produced based on multiple escape mechanisms.
+     * Combines global flag, local threshold override, timeout check, and local resource check.
+     * 
+     * @param rc The RobotController instance
+     * @return true if production should proceed, false if blocked
+     * @throws GameActionException If a game action fails
+     */
+    private boolean shouldProduceUnits(RobotController rc) throws GameActionException {
+        // Escape mechanism 1: Global savingChips flag is false (normal case)
+        if (!RobotPlayer.savingChips) {
+            return true;
+        }
+        
+        // Escape mechanism 2: Local chip threshold override (high surplus)
+        int currentChips = rc.getChips();
+        if (currentChips >= HIGH_PRODUCTION_THRESHOLD) {
+            return true;
+        }
+        
+        // Escape mechanism 3: Saving timeout expired
+        if (savingManager.isSavingTimeoutExpired(rc)) {
+            return true;
+        }
+        
+        // Escape mechanism 4: Local resources sufficient (autonomous decision)
+        if (savingManager.shouldProduceBasedOnLocalResources(rc)) {
+            return true;
+        }
+        
+        // All escape mechanisms failed, respect global saving flag
+        return false;
     }
     
     /**

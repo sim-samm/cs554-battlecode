@@ -12,16 +12,32 @@ public class TowerControlMessageHandler {
     
     /**
      * Safely broadcast a message, catching GameActionException specifically.
+     * For high-priority messages, attempts broadcast immediately.
      * @param rc RobotController instance
      * @param messageValue Message value to broadcast
      * @param context Context description for logging
      * @param errorPrefix Prefix for error logging
+     * @param isHighPriority true if this is a critical control message that must be sent
+     * @return true if broadcast succeeded, false if it failed
      */
-    private void safeBroadcast(RobotController rc, int messageValue, String context, String errorPrefix) {
+    private boolean safeBroadcast(RobotController rc, int messageValue, String context, String errorPrefix, boolean isHighPriority) {
         try {
             rc.broadcastMessage(messageValue);
+            return true;
         } catch (GameActionException e) {
-            System.out.println("[" + errorPrefix + "] Failed to broadcast " + context + ": " + e.getMessage());
+            String errorMsg = e.getMessage();
+            if (errorMsg != null && errorMsg.contains("too many messages")) {
+                if (isHighPriority) {
+                    System.out.println("[" + errorPrefix + "] CRITICAL: Failed to broadcast " + context + 
+                                     " due to message limit - coordination may fail!");
+                } else {
+                    System.out.println("[" + errorPrefix + "] Failed to broadcast " + context + 
+                                     " due to message limit (non-critical)");
+                }
+            } else {
+                System.out.println("[" + errorPrefix + "] Failed to broadcast " + context + ": " + errorMsg);
+            }
+            return false;
         }
     }
     
@@ -32,7 +48,7 @@ public class TowerControlMessageHandler {
     public void handleSaveChipsMessage(RobotController rc) {
         if (!RobotPlayer.savingChips) {
             RobotPlayer.savingChips = true;
-            safeBroadcast(rc, SAVE_CHIPS, "SAVE_CHIPS", "SAVE_CHIPS");
+            safeBroadcast(rc, SAVE_CHIPS, "SAVE_CHIPS", "SAVE_CHIPS", true);
         }
     }
 
@@ -59,12 +75,13 @@ public class TowerControlMessageHandler {
         }
         
         if (shouldRelay) {
-            safeBroadcast(rc, TOWER_BUILT, "TOWER_BUILT", "TOWER_BUILT");
+            safeBroadcast(rc, TOWER_BUILT, "TOWER_BUILT", "TOWER_BUILT", true);
             RobotPlayer.lastTowerBuiltRound = roundNum;
         }
         
         if (currentChipsForTowerBuilt >= 1000) {
-            safeBroadcast(rc, STOP_SAVING, "STOP_SAVING", "STOP_SAVING");
+            // STOP_SAVING is critical - must succeed to exit saving mode
+            safeBroadcast(rc, STOP_SAVING, "STOP_SAVING", "STOP_SAVING", true);
         }
     }
 
