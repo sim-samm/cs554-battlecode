@@ -1,6 +1,7 @@
 package robotplayer.common;
 
 import battlecode.common.*;
+import java.util.Map;
 
 /**
  * General utility functions for tower type identification and counting.
@@ -10,6 +11,22 @@ import battlecode.common.*;
  * This is a utility class and cannot be instantiated.
  */
 public final class TowerUtils {
+
+    /**
+     * Static map mapping tower UnitTypes to their level (1, 2, or 3).
+     * Provides O(1) lookup performance and minimal cyclomatic complexity.
+     */
+    private static final Map<UnitType, Integer> TOWER_LEVEL_MAP = Map.of(
+        UnitType.LEVEL_ONE_PAINT_TOWER, 1,
+        UnitType.LEVEL_ONE_MONEY_TOWER, 1,
+        UnitType.LEVEL_ONE_DEFENSE_TOWER, 1,
+        UnitType.LEVEL_TWO_PAINT_TOWER, 2,
+        UnitType.LEVEL_TWO_MONEY_TOWER, 2,
+        UnitType.LEVEL_TWO_DEFENSE_TOWER, 2,
+        UnitType.LEVEL_THREE_PAINT_TOWER, 3,
+        UnitType.LEVEL_THREE_MONEY_TOWER, 3,
+        UnitType.LEVEL_THREE_DEFENSE_TOWER, 3
+    );
 
     /**
      * Checks if a UnitType is any level of Paint, Money, or Defense tower.
@@ -92,22 +109,7 @@ public final class TowerUtils {
      * @return The tower level (1, 2, or 3), or 0 if not a tower type
      */
     public static int getTowerLevel(UnitType type) {
-        if (type == UnitType.LEVEL_THREE_PAINT_TOWER || 
-            type == UnitType.LEVEL_THREE_MONEY_TOWER || 
-            type == UnitType.LEVEL_THREE_DEFENSE_TOWER) {
-            return 3;
-        }
-        if (type == UnitType.LEVEL_TWO_PAINT_TOWER || 
-            type == UnitType.LEVEL_TWO_MONEY_TOWER || 
-            type == UnitType.LEVEL_TWO_DEFENSE_TOWER) {
-            return 2;
-        }
-        if (type == UnitType.LEVEL_ONE_PAINT_TOWER || 
-            type == UnitType.LEVEL_ONE_MONEY_TOWER || 
-            type == UnitType.LEVEL_ONE_DEFENSE_TOWER) {
-            return 1;
-        }
-        return 0;
+        return TOWER_LEVEL_MAP.getOrDefault(type, 0);
     }
 
     /**
