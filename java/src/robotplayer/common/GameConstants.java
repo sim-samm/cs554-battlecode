@@ -53,6 +53,15 @@ public final class GameConstants {
     public static final String TOWER_CATEGORY_UNKNOWN = "UNKNOWN";
 
     /**
+     * Defense Tower attack range squared.
+     * Defense towers have an attack range of 4 units, so range squared is 16.
+     * 
+     * Note: If UnitType provides actionRadiusSquared in future Battlecode versions,
+     * this constant should be replaced with dynamic access via UnitType.
+     */
+    public static final int DEFENSE_TOWER_ATTACK_RANGE_SQUARED = 16;
+
+    /**
      * Private constructor to prevent instantiation.
      * This is a utility class and should not be instantiated.
      */

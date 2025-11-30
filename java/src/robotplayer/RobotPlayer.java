@@ -242,29 +242,6 @@ public class RobotPlayer {
                     default: runTower(rc); break;
                     }
                 //}
-			// switch (rc.getType()){
-    		// 		case SOLDIER: runSoldier(rc); break; 
-    		// 		case MOPPER: runMopper(rc); break;
-    		// 		case SPLASHER: runSplasher(rc); break;
-    		// 		// Defense towers
-    		// 		case LEVEL_ONE_DEFENSE_TOWER:
-    		// 		case LEVEL_TWO_DEFENSE_TOWER:
-    		// 		case LEVEL_THREE_DEFENSE_TOWER:
-        	// 			runDefenseTower(rc);
-        	// 			break;
-    		// 		// Other towers (money and paint)
-    		// 		case LEVEL_ONE_MONEY_TOWER:
-    		// 		case LEVEL_TWO_MONEY_TOWER:
-    		// 		case LEVEL_THREE_MONEY_TOWER:
-    		// 		case LEVEL_ONE_PAINT_TOWER:
-    		// 		case LEVEL_TWO_PAINT_TOWER:
-    		// 		case LEVEL_THREE_PAINT_TOWER:
-        	// 			runResourceTower(rc);
-        	// 			break;
-    		// 		default: 
-        	// 			runTower(rc); 
-        	// 			break;
-			// }
 		    }
              	catch (GameActionException e) {
                 // Oh no! It looks like we did something illegal in the Battlecode world. You should
@@ -1368,12 +1345,9 @@ public class RobotPlayer {
      * @param rc RobotController instance
      */
     private static void delegateToTowerHandlers(RobotController rc) throws GameActionException {
-        UnitType t = rc.getType();
-        if (t == UnitType.LEVEL_ONE_DEFENSE_TOWER || t == UnitType.LEVEL_TWO_DEFENSE_TOWER || t == UnitType.LEVEL_THREE_DEFENSE_TOWER) {
-            DefenseTowerFunctions.runDefenseTower(rc);
-        }
-        // Money towers are now handled via MoneyTowerHandler through UnitHandlerFactory
-        // No longer need to call MoneyTowerFunctions.runMoneyTower() here
+        // All towers (Money, Paint, Defense) are now handled via their respective handlers
+        // through UnitHandlerFactory. This method is kept for backward compatibility
+        // but no longer needs to handle specific tower types.
     }
 
     /**
@@ -1607,11 +1581,16 @@ public class RobotPlayer {
 // TOWER CODE BEGINS HERE
 
 /**
+ * @deprecated Defense towers are now handled via DefenseTowerHandler through UnitHandlerFactory.
+ * This method is kept for backward compatibility but should not be called.
+ * 
  * Run a single turn for a Defense Tower.
  * Defense towers actively attack enemies and provide buffs to allied towers.
  */
-
+@Deprecated
 public static void runDefenseTower(RobotController rc) throws GameActionException {
+    // Defense towers are now handled via DefenseTowerHandler through UnitHandlerFactory
+    // This method is deprecated and should not be used
     DefenseTowerFunctions.runDefenseTower(rc);
     
     // Also handle standard tower tasks like communication

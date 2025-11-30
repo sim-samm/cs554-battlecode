@@ -10,8 +10,19 @@ import battlecode.common.*;
  * 2. AoE attack: Lower damage to all enemies in range
  * 
  * They also provide passive buffs to all allied towers and generate chips when attacking.
+ * 
+ * @deprecated This class has been replaced by {@link DefenseTowerHandler} which extends
+ * {@link BaseTowerHandler} and follows the established handler pattern used by
+ * PaintTowerHandler and MoneyTowerHandler. Defense towers are now integrated into
+ * {@link UnitHandlerFactory} and should be accessed through the handler system.
+ * 
+ * Migration: Defense towers are automatically handled via DefenseTowerHandler when
+ * created through UnitHandlerFactory. No code changes are required for existing
+ * tower instances.
+ * 
+ * This class is kept for backward compatibility and will be removed in a future release.
  */
-
+@Deprecated
 public class DefenseTowerFunctions {
     
     // Constants from spec
@@ -113,10 +124,7 @@ public class DefenseTowerFunctions {
         MapLocation towerLoc = rc.getLocation();
         
         for (RobotInfo enemy : enemies) {
-            // Only target robots, not towers
-            if (enemy.type == UnitType.LEVEL_ONE_MONEY_TOWER || 
-                enemy.type == UnitType.LEVEL_ONE_PAINT_TOWER ||
-                enemy.type == UnitType.LEVEL_ONE_DEFENSE_TOWER) {
+            if (!isValidTarget(enemy)) {
                 continue;
             }
             
@@ -125,10 +133,7 @@ public class DefenseTowerFunctions {
                 continue;
             }
             
-            // Score based on health (lower is better) and distance (closer is better)
-            // Prioritize low health enemies
-            int score = enemy.health * 100 + distance;
-            
+            int score = calculateTargetScore(enemy, towerLoc, distance);
             if (score < bestScore) {
                 bestScore = score;
                 bestTarget = enemy;
@@ -136,6 +141,32 @@ public class DefenseTowerFunctions {
         }
         
         return bestTarget;
+    }
+    
+    /**
+     * Checks if an enemy is a valid target (not a tower).
+     * @param enemy The enemy robot info
+     * @return true if the enemy is a valid target, false otherwise
+     */
+    private static boolean isValidTarget(RobotInfo enemy) {
+        // Only target robots, not towers
+        return enemy.type != UnitType.LEVEL_ONE_MONEY_TOWER && 
+               enemy.type != UnitType.LEVEL_ONE_PAINT_TOWER &&
+               enemy.type != UnitType.LEVEL_ONE_DEFENSE_TOWER;
+    }
+    
+    /**
+     * Calculates the target score for prioritization.
+     * Lower score = higher priority.
+     * Score based on health (lower is better) and distance (closer is better).
+     * @param enemy The enemy robot info
+     * @param towerLoc The tower's location
+     * @param distance The squared distance to the enemy
+     * @return The target score (lower is better)
+     */
+    private static int calculateTargetScore(RobotInfo enemy, MapLocation towerLoc, int distance) {
+        // Prioritize low health enemies
+        return enemy.health * 100 + distance;
     }
     
     /**
@@ -148,8 +179,27 @@ public class DefenseTowerFunctions {
         }
         
         MapLocation towerLoc = rc.getLocation();
+        MapLocation centroid = calculateCentroid(towerLoc, enemies);
         
-        // Strategy: Find the center of mass of all enemies
+        if (centroid == null) {
+            return null;
+        }
+        
+        // If centroid is out of range, use the closest enemy location instead
+        if (towerLoc.distanceSquaredTo(centroid) > ATTACK_RANGE_SQUARED) {
+            return findClosestEnemyInRange(towerLoc, enemies);
+        }
+        
+        return centroid;
+    }
+    
+    /**
+     * Calculates the centroid (center of mass) of enemies in range.
+     * @param towerLoc The tower's location
+     * @param enemies Array of enemy robots
+     * @return The centroid location, or null if no enemies in range
+     */
+    private static MapLocation calculateCentroid(MapLocation towerLoc, RobotInfo[] enemies) {
         int sumX = 0;
         int sumY = 0;
         int count = 0;
@@ -166,27 +216,34 @@ public class DefenseTowerFunctions {
             return null;
         }
         
-        // Calculate centroid
         int centerX = sumX / count;
         int centerY = sumY / count;
-        MapLocation centroid = new MapLocation(centerX, centerY);
-        
-        // If centroid is out of range, use the closest enemy location instead
-        if (towerLoc.distanceSquaredTo(centroid) > ATTACK_RANGE_SQUARED) {
-            MapLocation closest = enemies[0].location;
-            int closestDist = towerLoc.distanceSquaredTo(closest);
-            
-            for (RobotInfo enemy : enemies) {
-                int dist = towerLoc.distanceSquaredTo(enemy.location);
-                if (dist < closestDist && dist <= ATTACK_RANGE_SQUARED) {
-                    closestDist = dist;
-                    closest = enemy.location;
-                }
-            }
-            return closest;
+        return new MapLocation(centerX, centerY);
+    }
+    
+    /**
+     * Finds the closest enemy location within attack range.
+     * @param towerLoc The tower's location
+     * @param enemies Array of enemy robots
+     * @return The closest enemy location in range, or null if none found
+     */
+    private static MapLocation findClosestEnemyInRange(MapLocation towerLoc, RobotInfo[] enemies) {
+        if (enemies.length == 0) {
+            return null;
         }
         
-        return centroid;
+        MapLocation closest = null;
+        int closestDist = Integer.MAX_VALUE;
+        
+        for (RobotInfo enemy : enemies) {
+            int dist = towerLoc.distanceSquaredTo(enemy.location);
+            if (dist < closestDist && dist <= ATTACK_RANGE_SQUARED) {
+                closestDist = dist;
+                closest = enemy.location;
+            }
+        }
+        
+        return closest;
     }
     
     /**
@@ -222,19 +279,49 @@ public class DefenseTowerFunctions {
         indicator.append(level);
         indicator.append(" | Enemies: ").append(enemyCount);
         
-        if (singleHit || aoeHit) {
-            indicator.append(" | Attacks: ");
-            if (singleHit) indicator.append("Single ");
-            if (aoeHit) indicator.append("AoE ");
-        } else if (enemyCount > 0) {
-            indicator.append(" | Cooling down");
+        String attackStatus = buildAttackStatus(singleHit, aoeHit, enemyCount);
+        if (!attackStatus.isEmpty()) {
+            indicator.append(attackStatus);
         }
         
-        if (rc.getActionCooldownTurns() > 0) {
-            indicator.append(" | CD: ").append(rc.getActionCooldownTurns());
+        String cooldownInfo = buildCooldownInfo(rc);
+        if (!cooldownInfo.isEmpty()) {
+            indicator.append(cooldownInfo);
         }
         
         rc.setIndicatorString(indicator.toString());
+    }
+    
+    /**
+     * Builds the attack status portion of the indicator string.
+     * @param singleHit Whether a single-block attack was performed
+     * @param aoeHit Whether an AoE attack was performed
+     * @param enemyCount Number of enemies in range
+     * @return The attack status string (empty if no status to show)
+     */
+    private static String buildAttackStatus(boolean singleHit, boolean aoeHit, int enemyCount) {
+        if (singleHit || aoeHit) {
+            StringBuilder status = new StringBuilder(" | Attacks: ");
+            if (singleHit) status.append("Single ");
+            if (aoeHit) status.append("AoE ");
+            return status.toString();
+        } else if (enemyCount > 0) {
+            return " | Cooling down";
+        }
+        return "";
+    }
+    
+    /**
+     * Builds the cooldown information portion of the indicator string.
+     * @param rc The RobotController instance
+     * @return The cooldown info string (empty if no cooldown)
+     */
+    private static String buildCooldownInfo(RobotController rc) {
+        int cooldown = rc.getActionCooldownTurns();
+        if (cooldown > 0) {
+            return " | CD: " + cooldown;
+        }
+        return "";
     }
     
     /**
