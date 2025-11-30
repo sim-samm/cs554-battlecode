@@ -247,7 +247,11 @@ public class RobotPlayer {
                             defenseTowerHandler.run(rc);
                         }
                         break;
-                    default: runTower(rc); break;
+                    default: 
+                        // All known tower types are handled above via UnitHandlerFactory
+                        // This case should not be reached for known unit types
+                        System.out.println("WARNING: Unhandled unit type: " + rc.getType());
+                        break;
                     }
                 //}
 		    }
@@ -1348,62 +1352,6 @@ public class RobotPlayer {
         return attemptMopperProduction(rc, towerID, currentChips, currentPaint);
     }
 
-    /**
-     * Delegate to tower-specific handlers.
-     * @param rc RobotController instance
-     */
-    private static void delegateToTowerHandlers(RobotController rc) throws GameActionException {
-        // All towers (Money, Paint, Defense) are now handled via their respective handlers
-        // through UnitHandlerFactory. This method is kept for backward compatibility
-        // but no longer needs to handle specific tower types.
-    }
-
-    /**
-     * Run a single turn for towers.
-     * This code is wrapped inside the infinite loop in run(), so it is called once per turn.
-     */
-    public static void runTower(RobotController rc) throws GameActionException{
-        int towerID = rc.getID();
-        MapLocation towerLoc = rc.getLocation();
-        int roundNum = rc.getRoundNum();
-        
-        // Phase 1: Message Processing
-        handleNewTowerBroadcast(rc, towerID, roundNum);
-        Message[] messages = rc.readMessages(-1);
-        int maxCounterFromMessages = processTowerMessages(rc, messages, towerID, roundNum);
-        
-        // Phase 2: Broadcasting (periodic)
-        if (roundNum % 10 == 0) {
-            broadcastSplasherCount(rc, towerID, roundNum);
-            broadcastMopperCount(rc, towerID, roundNum);
-            broadcastTowerCounts(rc, towerID, roundNum);
-        }
-        
-        // Phase 3: Saving Management
-        manageTowerSaving(rc);
-        
-        // Calculate spawn index (updates globalSpawnCounter)
-        calculateSpawnIndex(rc, maxCounterFromMessages, towerLoc, roundNum);
-        
-        // Phase 4: Production
-        if (!savingChips) {
-            if (!checkPaintSavingAndReturn(rc)) {
-                // Early exit for paint saving
-                String indicator = buildIndicatorString(rc);
-                rc.setIndicatorString(indicator);
-                delegateToTowerHandlers(rc);
-                return;
-            }
-            attemptUnitProduction(rc, towerID, roundNum);
-        }
-        
-        // Phase 5: Finalization
-        String indicator = buildIndicatorString(rc);
-        rc.setIndicatorString(indicator);
-        delegateToTowerHandlers(rc);
-        
-        // TODO: can we attack other bots?
-    }
 
 
     // MOPPER CHANGES
@@ -1588,143 +1536,4 @@ public class RobotPlayer {
 // =============================================================================================
 // TOWER CODE BEGINS HERE
 
-/**
- * @deprecated Defense towers are now handled via DefenseTowerHandler through UnitHandlerFactory.
- * This method is kept for backward compatibility but should not be called.
- * 
- * Run a single turn for a Defense Tower.
- * Defense towers actively attack enemies and provide buffs to allied towers.
- */
-@Deprecated
-public static void runDefenseTower(RobotController rc) throws GameActionException {
-    // Defense towers are now handled via DefenseTowerHandler through UnitHandlerFactory
-    // This method is deprecated and should not be used
-    DefenseTowerFunctions.runDefenseTower(rc);
-    
-    // Also handle standard tower tasks like communication
-    handleTowerCommunication(rc);
-}
-
-/**
- * Run a single turn for Money and Paint generating towers.
- * These towers focus on resource generation and unit spawning.
- */
-
-public static void runResourceTower(RobotController rc) throws GameActionException {
-    // Spawn units if we have resources
-    //trySpawnUnits(rc);
-    
-    // Handle communication
-    //handleTowerCommunication(rc);
-    
-    // Passive resource generation happens automatically
-    //String towerType = rc.getType().toString().contains("MONEY") ? "Money" : "Paint";
-    //int level = getTowerLevel(rc);
-    //rc.setIndicatorString(towerType + " Tower L" + level + " | Paint: " + rc.getPaint() + 
-    //                     " | Chips: " + rc.getChips());
-    // Delegate to the unified tower core to preserve message/order semantics and spawning logic.
-    // runTower will also invoke MoneyTowerFunctions for money towers, so we only need to
-    // run the paint-specific logic here for paint towers.
-    runTower(rc);
-
-    UnitType t = rc.getType();
-    if (t == UnitType.LEVEL_ONE_PAINT_TOWER || t == UnitType.LEVEL_TWO_PAINT_TOWER || t == UnitType.LEVEL_THREE_PAINT_TOWER) {
-        // Pass the current savingChips flag as the received save signal
-        PaintTowerFunctions.runPaintTowerRobotController(rc, savingChips);}
-}
-
-/**
- * Attempts to spawn units from a tower.
- * Prioritizes unit types based on current game state.
- */
-
-
-    /**
-     * Attempt to spawn a specific unit type at a location if resources are available.
-     * @param rc RobotController instance
-     * @param unitType UnitType to spawn
-     * @param unitTypeName Name of unit type for logging
-     * @param spawnLoc Location to spawn at
-     * @param requiredChips Required chip count
-     * @param requiredPaint Required paint count
-     * @return true if unit was spawned successfully, false otherwise
-     */
-    private static boolean trySpawnUnitType(RobotController rc, UnitType unitType, String unitTypeName, 
-                                           MapLocation spawnLoc, int requiredChips, int requiredPaint) throws GameActionException {
-        int chips = rc.getChips();
-        int paint = rc.getPaint();
-        
-        if (chips >= requiredChips && paint >= requiredPaint && rc.canBuildRobot(unitType, spawnLoc)) {
-            rc.buildRobot(unitType, spawnLoc);
-            System.out.println("Spawned " + unitTypeName + " at " + spawnLoc);
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * Attempts to spawn units from a tower.
-     * Prioritizes unit types based on current game state.
-     */
-    private static void trySpawnUnits(RobotController rc) throws GameActionException {
-        // Only spawn if action is ready
-        if (!rc.isActionReady()) {
-            return;
-        }
-        
-        // Try to spawn in a random direction
-        Direction dir = BaseUnitHandler.directions[rng.nextInt(BaseUnitHandler.directions.length)];
-        MapLocation spawnLoc = rc.getLocation().add(dir);
-        
-        // Simple spawn priority: Soldiers > Splashers > Moppers
-        if (trySpawnUnitType(rc, UnitType.SOLDIER, "SOLDIER", spawnLoc, 250, 200)) {
-            return;
-        }
-        
-        if (trySpawnUnitType(rc, UnitType.SPLASHER, "SPLASHER", spawnLoc, 400, 300)) {
-            return;
-        }
-        
-        trySpawnUnitType(rc, UnitType.MOPPER, "MOPPER", spawnLoc, 300, 100);
-    }
-
-/**
- * Handles message reading and broadcasting for all tower types.
- */
-
-private static void handleTowerCommunication(RobotController rc) throws GameActionException {
-    // Read incoming messages
-    Message[] messages = rc.readMessages(-1);
-    for (Message m : messages) {
-        System.out.println("Tower received message from #" + m.getSenderID() + ": " + m.getBytes());
-        
-        // You can process messages here based on content
-        // For example, coordinate attacks, request units, etc.
-    }
-    
-    // Towers can broadcast to other nearby towers
-    // Example: Share enemy position information
-    RobotInfo[] enemies = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
-    if (enemies.length > 0 && rc.getRoundNum() % 10 == 0) {
-        // Broadcast to nearby towers that enemies are present
-        RobotInfo[] nearbyTowers = rc.senseNearbyRobots(-1, rc.getTeam());
-        for (RobotInfo tower : nearbyTowers) {
-            if (rc.canSendMessage(tower.location, enemies.length)) {
-                rc.sendMessage(tower.location, enemies.length);
-            }
-        }
-    }
-}
-
-/**
- * Helper method to get tower level from UnitType.
- */
-
-
-private static int getTowerLevel(RobotController rc) {
-    String typeName = rc.getType().toString();
-    if (typeName.contains("THREE")) return 3;
-    if (typeName.contains("TWO")) return 2;
-    return 1;
-}
 }
