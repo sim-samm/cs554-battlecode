@@ -239,6 +239,14 @@ public class RobotPlayer {
                             moneyTowerHandler.run(rc);
                         }
                         break;
+                    case LEVEL_ONE_DEFENSE_TOWER:
+                    case LEVEL_TWO_DEFENSE_TOWER:
+                    case LEVEL_THREE_DEFENSE_TOWER:
+                        UnitHandler defenseTowerHandler = UnitHandlerFactory.create(rc);
+                        if (defenseTowerHandler != null) {
+                            defenseTowerHandler.run(rc);
+                        }
+                        break;
                     default: runTower(rc); break;
                     }
                 //}
