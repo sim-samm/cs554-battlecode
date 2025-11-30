@@ -2,6 +2,7 @@ package robotplayer.tower;
 
 import battlecode.common.*;
 import robotplayer.RobotPlayer;
+import robotplayer.common.SpawnCoordinator;
 
 /**
  * Manages spawn index calculation and coordination for towers.
@@ -37,27 +38,18 @@ public class TowerSpawnCoordinator {
             // Round to nearest multiple of 3 to maintain alignment, then add location offset
             int messageBase = (maxCounterFromMessages / 3) * 3;
             RobotPlayer.globalSpawnCounter = messageBase + towerOffset;
-            return calculateNextSpawnIndex(RobotPlayer.globalSpawnCounter);
+            return SpawnCoordinator.calculateNextSpawnIndex(RobotPlayer.globalSpawnCounter);
         } else if (RobotPlayer.globalSpawnCounter >= 0) {
             // We have a previous counter - use it (it already includes location offset)
             // Counter is frozen when production is blocked, only advances after successful builds
             // Just recalculate spawn index from it
-            return calculateNextSpawnIndex(RobotPlayer.globalSpawnCounter);
+            return SpawnCoordinator.calculateNextSpawnIndex(RobotPlayer.globalSpawnCounter);
         } else {
             // First spawn - initialize counter with round number + location offset
             int baseCounter = roundNum * 3;
             RobotPlayer.globalSpawnCounter = baseCounter + towerOffset;
-            return calculateNextSpawnIndex(RobotPlayer.globalSpawnCounter);
+            return SpawnCoordinator.calculateNextSpawnIndex(RobotPlayer.globalSpawnCounter);
         }
-    }
-    
-    /**
-     * Calculate the next spawn index from the global counter.
-     * @param globalCounter The global spawn counter
-     * @return The spawn index (0, 1, or 2)
-     */
-    public int calculateNextSpawnIndex(int globalCounter) {
-        return globalCounter % 3;
     }
 }
 

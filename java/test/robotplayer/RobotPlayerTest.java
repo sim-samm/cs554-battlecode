@@ -12,6 +12,9 @@ import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 
 import battlecode.common.*;
+import robotplayer.common.SpawnCoordinator;
+import robotplayer.common.UnitCounter;
+import robotplayer.common.QuotaCalculator;
 
 /*
  * Test file for the Mopper player
@@ -88,7 +91,7 @@ public class RobotPlayerTest {
         int[] expectedSequence = {0, 1, 2, 0, 1, 2, 0, 1, 2, 0};
         
         for (int globalCounter = 0; globalCounter < 10; globalCounter++) {
-            int spawnIndex = RobotPlayer.calculateNextSpawnIndex(globalCounter);
+            int spawnIndex = SpawnCoordinator.calculateNextSpawnIndex(globalCounter);
             assertEquals("Spawn index should be " + expectedSequence[globalCounter] + " for globalCounter " + globalCounter,
                     expectedSequence[globalCounter], spawnIndex);
         }
@@ -100,13 +103,13 @@ public class RobotPlayerTest {
     @Test
     public void testSpawnIndexWrapsCorrectly() {
         // 1000 % 3 = 1, but after wrapping it should cycle back
-        assertEquals(0, RobotPlayer.calculateNextSpawnIndex(0));
-        assertEquals(1, RobotPlayer.calculateNextSpawnIndex(1));
-        assertEquals(2, RobotPlayer.calculateNextSpawnIndex(2));
-        assertEquals(0, RobotPlayer.calculateNextSpawnIndex(3));
-        assertEquals(1, RobotPlayer.calculateNextSpawnIndex(1000));
-        assertEquals(2, RobotPlayer.calculateNextSpawnIndex(1001));
-        assertEquals(0, RobotPlayer.calculateNextSpawnIndex(1002));
+        assertEquals(0, SpawnCoordinator.calculateNextSpawnIndex(0));
+        assertEquals(1, SpawnCoordinator.calculateNextSpawnIndex(1));
+        assertEquals(2, SpawnCoordinator.calculateNextSpawnIndex(2));
+        assertEquals(0, SpawnCoordinator.calculateNextSpawnIndex(3));
+        assertEquals(1, SpawnCoordinator.calculateNextSpawnIndex(1000));
+        assertEquals(2, SpawnCoordinator.calculateNextSpawnIndex(1001));
+        assertEquals(0, SpawnCoordinator.calculateNextSpawnIndex(1002));
     }
 
     /**
@@ -115,9 +118,9 @@ public class RobotPlayerTest {
      */
     @Test
     public void testSpawnIndexToUnitTypeMapping() {
-        assertEquals(UnitType.SPLASHER, RobotPlayer.getUnitTypeForSpawnIndex(0));
-        assertEquals(UnitType.SOLDIER, RobotPlayer.getUnitTypeForSpawnIndex(1));
-        assertEquals(UnitType.MOPPER, RobotPlayer.getUnitTypeForSpawnIndex(2));
+        assertEquals(UnitType.SPLASHER, SpawnCoordinator.getUnitTypeForSpawnIndex(0));
+        assertEquals(UnitType.SOLDIER, SpawnCoordinator.getUnitTypeForSpawnIndex(1));
+        assertEquals(UnitType.MOPPER, SpawnCoordinator.getUnitTypeForSpawnIndex(2));
     }
 
     /**
@@ -482,12 +485,31 @@ public class RobotPlayerTest {
     // =====================================================================================================
 
     /**
-     * Helper method to call private static methods using reflection.
+     * Helper method to call methods from utility classes.
+     * Maps old RobotPlayer method names to new utility class methods.
      */
     private Object callPrivateMethod(String methodName, RobotController rc, Class<?>... paramTypes) throws Exception {
-        java.lang.reflect.Method method = RobotPlayer.class.getDeclaredMethod(methodName, paramTypes);
-        method.setAccessible(true);
-        return method.invoke(null, rc);
+        // Map old RobotPlayer method names to new utility class methods
+        switch (methodName) {
+            case "countNearbySplashers":
+                return UnitCounter.countNearbySplashers(rc);
+            case "countNearbyMoppers":
+                return UnitCounter.countNearbyMoppers(rc);
+            case "countNearbySoldiers":
+                return UnitCounter.countNearbySoldiers(rc);
+            case "countNearbyTowers":
+                return UnitCounter.countNearbyTowers(rc);
+            case "calculateMinimumSplasherQuota":
+                return QuotaCalculator.calculateMinimumSplasherQuota(rc);
+            case "getCurrentSplasherCount":
+                return QuotaCalculator.getCurrentSplasherCount(rc);
+            case "getGlobalMopperCount":
+                return QuotaCalculator.getGlobalMopperCount(rc);
+            case "getGlobalSoldierCount":
+                return QuotaCalculator.getGlobalSoldierCount(rc);
+            default:
+                throw new NoSuchMethodException("Method " + methodName + " not found in utility classes");
+        }
     }
 
     /**

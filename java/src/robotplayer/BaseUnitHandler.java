@@ -2,6 +2,10 @@ package robotplayer;
 
 import battlecode.common.*;
 import robotplayer.soldier.*;
+import robotplayer.common.UnitCounter;
+import robotplayer.common.QuotaCalculator;
+import robotplayer.common.MessageProtocol;
+import robotplayer.common.SpawnCoordinator;
 import java.util.Random;
 
 /**
@@ -79,6 +83,50 @@ public abstract class BaseUnitHandler implements UnitHandler {
         // This preserves the original behavior (including Math.random() usage)
         // while allowing subclasses to override for unit-specific combat mechanics
         SoldierCombat.attackNearestEnemy(rc, directions);
+    }
+    
+    /**
+     * Accessor for UnitCounter utility class.
+     * UnitCounter provides static methods for counting nearby units.
+     * Subclasses can use this to access unit counting utilities.
+     * 
+     * @return UnitCounter class (for static method access)
+     */
+    protected static Class<UnitCounter> getUnitCounter() {
+        return UnitCounter.class;
+    }
+    
+    /**
+     * Accessor for QuotaCalculator utility class.
+     * QuotaCalculator provides static methods for calculating quotas and retrieving counts.
+     * Subclasses can use this to access quota calculation utilities.
+     * 
+     * @return QuotaCalculator class (for static method access)
+     */
+    protected static Class<QuotaCalculator> getQuotaCalculator() {
+        return QuotaCalculator.class;
+    }
+    
+    /**
+     * Accessor for MessageProtocol utility class.
+     * MessageProtocol provides static methods for message encoding/decoding and type checking.
+     * Subclasses can use this to access message protocol utilities.
+     * 
+     * @return MessageProtocol class (for static method access)
+     */
+    protected static Class<MessageProtocol> getMessageProtocol() {
+        return MessageProtocol.class;
+    }
+    
+    /**
+     * Accessor for SpawnCoordinator utility class.
+     * SpawnCoordinator provides static methods for spawn index calculation and unit type mapping.
+     * Subclasses can use this to access spawn coordination utilities.
+     * 
+     * @return SpawnCoordinator class (for static method access)
+     */
+    protected static Class<SpawnCoordinator> getSpawnCoordinator() {
+        return SpawnCoordinator.class;
     }
 }
 

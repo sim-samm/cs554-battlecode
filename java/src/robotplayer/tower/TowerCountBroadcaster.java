@@ -2,6 +2,7 @@ package robotplayer.tower;
 
 import battlecode.common.*;
 import robotplayer.RobotPlayer;
+import robotplayer.common.UnitCounter;
 
 import static robotplayer.tower.MessageConstants.*;
 
@@ -66,7 +67,7 @@ public class TowerCountBroadcaster {
     private void broadcastUnitCount(RobotController rc, int towerID, int roundNum, 
                                    int messageBase, int localCount, int globalCount, 
                                    String countTypeName) throws GameActionException {
-        int localTowerCount = quotaManager.countNearbyTowers(rc);
+        int localTowerCount = UnitCounter.countNearbyTowers(rc);
         int effectiveGlobalCount = getEffectiveGlobalCount(globalCount);
         int aggregatedCount = calculateAggregatedCount(localCount, globalCount);
         int messageValue = messageBase + aggregatedCount;
@@ -94,7 +95,7 @@ public class TowerCountBroadcaster {
      * @param roundNum Current round number
      */
     public void broadcastSplasherCount(RobotController rc, int towerID, int roundNum) throws GameActionException {
-        int localCount = quotaManager.countNearbySplashers(rc);
+        int localCount = UnitCounter.countNearbySplashers(rc);
         broadcastUnitCount(rc, towerID, roundNum, SPLASHER_BASE, localCount, 
                           RobotPlayer.globalSplasherCount, "SPLASHER");
     }
@@ -107,7 +108,7 @@ public class TowerCountBroadcaster {
      * @param roundNum Current round number
      */
     public void broadcastMopperCount(RobotController rc, int towerID, int roundNum) throws GameActionException {
-        int localCount = quotaManager.countNearbyMoppers(rc);
+        int localCount = UnitCounter.countNearbyMoppers(rc);
         broadcastUnitCount(rc, towerID, roundNum, MOPPER_BASE, localCount, 
                           RobotPlayer.globalMopperCount, "MOPPER");
     }
@@ -189,9 +190,9 @@ public class TowerCountBroadcaster {
      */
     public void broadcastTowerCounts(RobotController rc, int towerID, int roundNum) throws GameActionException {
         // Broadcast local tower counts periodically for coordination
-        int localMoneyTowerCount = quotaManager.countNearbyMoneyTowers(rc);
-        int localPaintTowerCount = quotaManager.countNearbyPaintTowers(rc);
-        int localDefenseTowerCount = quotaManager.countNearbyDefenseTowers(rc);
+        int localMoneyTowerCount = UnitCounter.countNearbyMoneyTowers(rc);
+        int localPaintTowerCount = UnitCounter.countNearbyPaintTowers(rc);
+        int localDefenseTowerCount = UnitCounter.countNearbyDefenseTowers(rc);
         
         // Aggregate: local counts + estimates from global counts
         int aggregatedMoneyCount = calculateAggregatedCount(localMoneyTowerCount, RobotPlayer.globalMoneyTowerCount);

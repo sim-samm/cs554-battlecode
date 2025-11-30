@@ -61,6 +61,43 @@ public class TowerProductionManager {
     }
 
     /**
+     * Check if resources are sufficient for Soldier production.
+     * @param currentChips Current chip count
+     * @param currentPaint Current paint count
+     * @return true if resources are sufficient
+     */
+    private boolean checkSoldierResources(int currentChips, int currentPaint) {
+        return currentChips >= 250 && currentPaint >= 200;
+    }
+    
+    /**
+     * Check if Soldier quota is unmet.
+     * @param rc RobotController instance
+     * @param towerID ID of the tower
+     * @return true if quota is unmet
+     */
+    private boolean checkSoldierQuota(RobotController rc, int towerID) throws GameActionException {
+        int globalSoldierCount = quotaManager.getGlobalSoldierCount(rc);
+        System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): resource check PASSED | globalSoldierCount=" + globalSoldierCount + " | quota=" + SOLDIER_UTILITY_QUOTA);
+        return globalSoldierCount < SOLDIER_UTILITY_QUOTA;
+    }
+    
+    /**
+     * Build Soldier if eligible (resources and quota checks passed).
+     * @param rc RobotController instance
+     * @param towerID ID of the tower
+     * @param currentChips Current chip count
+     * @param currentPaint Current paint count
+     * @param globalSoldierCount Current global Soldier count
+     * @return true if Soldier was built
+     */
+    private boolean buildSoldierIfEligible(RobotController rc, int towerID, int currentChips, int currentPaint, int globalSoldierCount) throws GameActionException {
+        System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): quota check PASSED | globalSoldierCount=" + globalSoldierCount + " < quota=" + SOLDIER_UTILITY_QUOTA);
+        System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build SOLDIER (P4.1 quota unmet: " + globalSoldierCount + " < " + SOLDIER_UTILITY_QUOTA + ")");
+        return tryBuildUnit(rc, towerID, UnitType.SOLDIER, "SOLDIER", currentChips, currentPaint, true);
+    }
+    
+    /**
      * Attempt to build a Soldier if quota is unmet and resources are available.
      * @param rc RobotController instance
      * @param towerID ID of the tower
@@ -73,28 +110,55 @@ public class TowerProductionManager {
         // Priority 2: Soldier production (P4.1 SOLDIER QUOTA SYSTEM - runs BEFORE Mopper)
         System.out.println("[SPAWN_DIAG] Tower #" + towerID + " @ Round " + roundNum + " checking Soldier production (P4.1) | chips=" + currentChips + " (need >=250) | paint=" + currentPaint + " (need >=200)");
         
-        if (currentChips >= 250 && currentPaint >= 200) {
-            int globalSoldierCount = quotaManager.getGlobalSoldierCount(rc);
-            
-            System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): resource check PASSED | globalSoldierCount=" + globalSoldierCount + " | quota=" + SOLDIER_UTILITY_QUOTA);
-            
-            if (globalSoldierCount < SOLDIER_UTILITY_QUOTA) {
-                System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): quota check PASSED | globalSoldierCount=" + globalSoldierCount + " < quota=" + SOLDIER_UTILITY_QUOTA);
-                System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build SOLDIER (P4.1 quota unmet: " + globalSoldierCount + " < " + SOLDIER_UTILITY_QUOTA + ")");
-                return tryBuildUnit(rc, towerID, UnitType.SOLDIER, "SOLDIER", currentChips, currentPaint, true);
-            } else {
-                System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): quota check FAILED | globalSoldierCount=" + globalSoldierCount + " >= quota=" + SOLDIER_UTILITY_QUOTA + " | BLOCKING production");
-            }
-        } else {
+        if (!checkSoldierResources(currentChips, currentPaint)) {
             if (currentChips < 250) {
                 System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): resource check FAILED | chips=" + currentChips + " < 250 | BLOCKING production");
             } else if (currentPaint < 200) {
                 System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): resource check FAILED | paint=" + currentPaint + " < 200 | BLOCKING production");
             }
+            return false;
         }
-        return false;
+        
+        if (!checkSoldierQuota(rc, towerID)) {
+            int globalSoldierCount = quotaManager.getGlobalSoldierCount(rc);
+            System.out.println("[SPAWN_DIAG] Tower #" + towerID + " Soldier production (P4.1): quota check FAILED | globalSoldierCount=" + globalSoldierCount + " >= quota=" + SOLDIER_UTILITY_QUOTA + " | BLOCKING production");
+            return false;
+        }
+        
+        int globalSoldierCount = quotaManager.getGlobalSoldierCount(rc);
+        return buildSoldierIfEligible(rc, towerID, currentChips, currentPaint, globalSoldierCount);
     }
 
+    /**
+     * Check Mopper production prerequisites (resources and Splasher quota).
+     * @param rc RobotController instance
+     * @param currentChips Current chip count
+     * @param currentPaint Current paint count
+     * @return true if prerequisites are met
+     */
+    private boolean checkMopperPrerequisites(RobotController rc, int currentChips, int currentPaint) throws GameActionException {
+        if (currentChips < 300 || currentPaint < 100) {
+            return false;
+        }
+        int splasherQuota = quotaManager.calculateSplasherQuota(rc);
+        int globalSplasherCount = quotaManager.getCurrentSplasherCount(rc);
+        return globalSplasherCount >= splasherQuota;
+    }
+    
+    /**
+     * Build Mopper if eligible (prerequisites and quota checks passed).
+     * @param rc RobotController instance
+     * @param towerID ID of the tower
+     * @param currentChips Current chip count
+     * @param currentPaint Current paint count
+     * @param globalMopperCount Current global Mopper count
+     * @return true if Mopper was built
+     */
+    private boolean buildMopperIfEligible(RobotController rc, int towerID, int currentChips, int currentPaint, int globalMopperCount) throws GameActionException {
+        System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build MOPPER (quota unmet: " + globalMopperCount + " < " + MOPPER_UTILITY_QUOTA + ", Splasher quota met)");
+        return tryBuildUnit(rc, towerID, UnitType.MOPPER, "MOPPER", currentChips, currentPaint, false);
+    }
+    
     /**
      * Attempt to build a Mopper if quota is unmet and resources are available.
      * @param rc RobotController instance
@@ -105,22 +169,16 @@ public class TowerProductionManager {
      */
     public boolean attemptMopperProduction(RobotController rc, int towerID, int currentChips, int currentPaint) throws GameActionException {
         // Priority 3: Mopper production (only if neither Splasher nor Soldier were built AND quota unmet AND Splasher quota is met)
-        if (currentChips >= 300 && currentPaint >= 100) {
-            int splasherQuota = quotaManager.calculateSplasherQuota(rc);
-            int globalSplasherCount = quotaManager.getCurrentSplasherCount(rc);
-            boolean splasherQuotaMet = globalSplasherCount >= splasherQuota;
-            
-            // Only allow Mopper production if Splasher quota is met
-            if (splasherQuotaMet) {
-                int globalMopperCount = quotaManager.getGlobalMopperCount(rc);
-                
-                if (globalMopperCount < MOPPER_UTILITY_QUOTA) {
-                    System.out.println("[QUOTA_PRODUCTION] Tower #" + towerID + " attempting to build MOPPER (quota unmet: " + globalMopperCount + " < " + MOPPER_UTILITY_QUOTA + ", Splasher quota met)");
-                    return tryBuildUnit(rc, towerID, UnitType.MOPPER, "MOPPER", currentChips, currentPaint, false);
-                }
-            }
+        if (!checkMopperPrerequisites(rc, currentChips, currentPaint)) {
+            return false;
         }
-        return false;
+        
+        int globalMopperCount = quotaManager.getGlobalMopperCount(rc);
+        if (globalMopperCount >= MOPPER_UTILITY_QUOTA) {
+            return false;
+        }
+        
+        return buildMopperIfEligible(rc, towerID, currentChips, currentPaint, globalMopperCount);
     }
 
     /**
