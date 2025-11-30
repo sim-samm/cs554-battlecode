@@ -2,6 +2,7 @@ package robotplayer.soldier;
 
 import battlecode.common.*;
 import robotplayer.RobotPlayer;
+import robotplayer.common.TowerUtils;
 
 /**
  * Handles tower building priority logic for soldiers.
@@ -108,8 +109,7 @@ public final class SoldierTowerPriority {
      * @return TowerCounts object with all tower counts
      */
     private static TowerCounts getTowerCounts(RobotController rc, int globalMoneyTowers, int globalPaintTowers, int globalDefenseTowers) throws GameActionException {
-        // Count local towers - need to use SoldierTowerUtils, but for now we'll call countTowerType
-        // This will be updated when SoldierTowerUtils is created
+        // Count local towers using TowerUtils
         int localMoneyTowers = countTowerTypeLocal(rc, UnitType.LEVEL_ONE_MONEY_TOWER) +
                               countTowerTypeLocal(rc, UnitType.LEVEL_TWO_MONEY_TOWER) +
                               countTowerTypeLocal(rc, UnitType.LEVEL_THREE_MONEY_TOWER);
@@ -130,10 +130,10 @@ public final class SoldierTowerPriority {
 
     /**
      * Helper function to count a specific tower type locally.
-     * Uses SoldierTowerUtils for counting.
+     * Uses TowerUtils for counting.
      */
     private static int countTowerTypeLocal(RobotController rc, UnitType type) throws GameActionException {
-        return SoldierTowerUtils.countTowerType(rc, type);
+        return TowerUtils.countTowerType(rc, type);
     }
 
     /**

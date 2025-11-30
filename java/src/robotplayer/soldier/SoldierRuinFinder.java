@@ -120,7 +120,7 @@ public final class SoldierRuinFinder {
         }
         
         // Check if ruin is occupied by an allied tower
-        if (!SoldierTowerMemory.isOccupiedByAlliedTower(rc, ruinLoc)) {
+        if (!robotplayer.soldier.SoldierTowerMemory.isOccupiedByAlliedTower(rc, ruinLoc)) {
             return true; // Ruin is not occupied
         } else {
             // Add to memory so we don't check it again

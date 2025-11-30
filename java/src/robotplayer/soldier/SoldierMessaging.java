@@ -1,6 +1,8 @@
 package robotplayer.soldier;
 
 import battlecode.common.*;
+import robotplayer.common.TowerUtils;
+import robotplayer.common.GameConstants;
 
 /**
  * Handles all message broadcasting and communication for soldiers.
@@ -29,7 +31,7 @@ public final class SoldierMessaging {
         int messagesSent = sendMessageToNearbyTowers(rc, saveChipsMessageValue, "SAVE_CHIPS");
         
         RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
-        int totalTowersFound = SoldierTowerUtils.countTowersInArray(nearbyRobots);
+        int totalTowersFound = TowerUtils.countTowersInArray(nearbyRobots);
         
         if (messagesSent > 0) {
             System.out.println("[SAVE_CHIPS] Soldier at " + rc.getLocation() + " sent SAVE_CHIPS signal to " + messagesSent + "/" + totalTowersFound + " tower(s) (chips: " + chips + " < 1400)");
@@ -59,7 +61,7 @@ public final class SoldierMessaging {
         int messagesSent = sendMessageToNearbyTowers(rc, towerBuiltMessageValue, "TOWER_BUILT");
         
         RobotInfo[] nearbyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
-        int totalTowersFound = SoldierTowerUtils.countTowersInArray(nearbyRobots);
+        int totalTowersFound = TowerUtils.countTowersInArray(nearbyRobots);
         MapLocation soldierLoc = rc.getLocation();
         
         if (messagesSent > 0) {
@@ -98,7 +100,7 @@ public final class SoldierMessaging {
         MapLocation soldierLoc = rc.getLocation();
         
         for (RobotInfo robot : nearbyRobots) {
-            if (SoldierTowerUtils.isTowerType(robot.type)) {
+            if (TowerUtils.isTowerType(robot.type)) {
                 boolean sent = sendTowerCountMessageToTower(rc, robot.location, robot.getID(), messageValue, towerType, soldierID, soldierLoc);
                 if (sent) {
                     messagesSent++;
@@ -106,7 +108,7 @@ public final class SoldierMessaging {
             }
         }
         
-        int totalTowersFound = SoldierTowerUtils.countTowersInArray(nearbyRobots);
+        int totalTowersFound = TowerUtils.countTowersInArray(nearbyRobots);
         logTowerCountUpdateResult(soldierLoc, towerType, messagesSent, totalTowersFound);
     }
 
@@ -118,16 +120,16 @@ public final class SoldierMessaging {
      * @return Tower type string (MONEY, PAINT, DEFENSE, or UNKNOWN)
      */
     private static String getTowerTypeFromMessageValue(int messageValue) {
-        if (messageValue >= SoldierConstants.MONEY_TOWER_MESSAGE_BASE && messageValue < SoldierConstants.PAINT_TOWER_MESSAGE_BASE) {
-            return SoldierConstants.TOWER_CATEGORY_MONEY;
+        if (messageValue >= GameConstants.MONEY_TOWER_MESSAGE_BASE && messageValue < GameConstants.PAINT_TOWER_MESSAGE_BASE) {
+            return GameConstants.TOWER_CATEGORY_MONEY;
         }
-        if (messageValue >= SoldierConstants.PAINT_TOWER_MESSAGE_BASE && messageValue < SoldierConstants.DEFENSE_TOWER_MESSAGE_BASE) {
-            return SoldierConstants.TOWER_CATEGORY_PAINT;
+        if (messageValue >= GameConstants.PAINT_TOWER_MESSAGE_BASE && messageValue < GameConstants.DEFENSE_TOWER_MESSAGE_BASE) {
+            return GameConstants.TOWER_CATEGORY_PAINT;
         }
-        if (messageValue >= SoldierConstants.DEFENSE_TOWER_MESSAGE_BASE && messageValue < SoldierConstants.DEFENSE_TOWER_MESSAGE_BASE + SoldierConstants.MESSAGE_VALUE_RANGE) {
-            return SoldierConstants.TOWER_CATEGORY_DEFENSE;
+        if (messageValue >= GameConstants.DEFENSE_TOWER_MESSAGE_BASE && messageValue < GameConstants.DEFENSE_TOWER_MESSAGE_BASE + GameConstants.MESSAGE_VALUE_RANGE) {
+            return GameConstants.TOWER_CATEGORY_DEFENSE;
         }
-        return SoldierConstants.TOWER_CATEGORY_UNKNOWN;
+        return GameConstants.TOWER_CATEGORY_UNKNOWN;
     }
 
     /**
@@ -170,12 +172,12 @@ public final class SoldierMessaging {
             rc.sendMessage(towerLoc, messageValue);
             int bytecodeAfter = Clock.getBytecodeNum();
             int bytecodeUsed = bytecodeAfter - bytecodeBefore;
-            int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+            int bytecodeLimit = battlecode.common.GameConstants.ROBOT_BYTECODE_LIMIT;
             System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " at " + soldierLoc + " sent " + towerType + " Tower count update (value: " + messageValue + ") to Tower #" + towerID + " at " + towerLoc + " - Bytecode: " + bytecodeAfter + "/" + bytecodeLimit + " (used: " + bytecodeUsed + ")");
             return true;
         } else {
             int bytecodeAtCheck = Clock.getBytecodeNum();
-            int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+            int bytecodeLimit = battlecode.common.GameConstants.ROBOT_BYTECODE_LIMIT;
             System.out.println("[TOWER_COUNT_UPDATE] Soldier #" + soldierID + " at " + soldierLoc + " cannot send " + towerType + " Tower count update (value: " + messageValue + ") to Tower #" + towerID + " at " + towerLoc + " (canSendMessage=false) - Bytecode: " + bytecodeAtCheck + "/" + bytecodeLimit);
             return false;
         }
@@ -202,7 +204,7 @@ public final class SoldierMessaging {
         MapLocation soldierLoc = rc.getLocation();
         
         for (RobotInfo robot : nearbyRobots) {
-            if (SoldierTowerUtils.isTowerType(robot.type)) {
+            if (TowerUtils.isTowerType(robot.type)) {
                 MapLocation towerLoc = robot.location;
                 int towerID = robot.getID();
                 if (rc.canSendMessage(towerLoc, messageValue)) {
@@ -210,12 +212,12 @@ public final class SoldierMessaging {
                     rc.sendMessage(towerLoc, messageValue);
                     int bytecodeAfter = Clock.getBytecodeNum();
                     int bytecodeUsed = bytecodeAfter - bytecodeBefore;
-                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                    int bytecodeLimit = battlecode.common.GameConstants.ROBOT_BYTECODE_LIMIT;
                     System.out.println("[" + messageType + "] Soldier #" + soldierID + " at " + soldierLoc + " sent " + messageType + " (value: " + messageValue + ") to Tower #" + towerID + " at " + towerLoc + " - Bytecode: " + bytecodeAfter + "/" + bytecodeLimit + " (used: " + bytecodeUsed + ")");
                     messagesSent++;
                 } else {
                     int bytecodeAtCheck = Clock.getBytecodeNum();
-                    int bytecodeLimit = GameConstants.ROBOT_BYTECODE_LIMIT;
+                    int bytecodeLimit = battlecode.common.GameConstants.ROBOT_BYTECODE_LIMIT;
                     System.out.println("[" + messageType + "] Soldier #" + soldierID + " at " + soldierLoc + " cannot send " + messageType + " (value: " + messageValue + ") to Tower #" + towerID + " at " + towerLoc + " (canSendMessage=false) - Bytecode: " + bytecodeAtCheck + "/" + bytecodeLimit);
                 }
             }

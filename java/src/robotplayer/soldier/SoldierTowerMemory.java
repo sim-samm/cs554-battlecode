@@ -1,6 +1,7 @@
 package robotplayer.soldier;
 
 import battlecode.common.*;
+import robotplayer.common.TowerUtils;
 import java.util.Set;
 
 /**
@@ -24,7 +25,7 @@ public final class SoldierTowerMemory {
         
         // Filter for towers and add their locations to memory
         for (RobotInfo ally : nearbyAllies) {
-            if (SoldierTowerUtils.isTowerType(ally.type)) {
+            if (TowerUtils.isTowerType(ally.type)) {
                 knownTowerLocations.add(ally.location);
             }
         }
@@ -55,7 +56,7 @@ public final class SoldierTowerMemory {
         }
         
         // Check if the robot is a tower type
-        return SoldierTowerUtils.isTowerType(robotAtLocation.type);
+        return TowerUtils.isTowerType(robotAtLocation.type);
     }
 
     /**
@@ -76,7 +77,7 @@ public final class SoldierTowerMemory {
         
         // Filter for towers and find the closest one
         for (RobotInfo robot : nearbyRobots) {
-            if (SoldierTowerUtils.isTowerType(robot.type)) {
+            if (TowerUtils.isTowerType(robot.type)) {
                 int distanceSquared = myLoc.distanceSquaredTo(robot.location);
                 if (distanceSquared < minDistanceSquared) {
                     minDistanceSquared = distanceSquared;

@@ -2,6 +2,8 @@ package robotplayer.soldier;
 
 import battlecode.common.*;
 import robotplayer.RobotPlayer;
+import robotplayer.common.TowerUtils;
+import robotplayer.common.GameConstants;
 
 /**
  * Manages tower count updates and global count synchronization.
@@ -19,14 +21,14 @@ final class SoldierTowerCountManager {
      * @param soldierID The ID of the soldier for logging
      */
     static void updateTowerCounts(RobotController rc, UnitType priorityTower, int soldierID) throws GameActionException {
-        String category = SoldierTowerUtils.getTowerCategory(priorityTower);
+        String category = TowerUtils.getTowerCategory(priorityTower);
         int towerCountMessageValue = -1;
         
-        if (category.equals(SoldierConstants.TOWER_CATEGORY_MONEY)) {
+        if (category.equals(GameConstants.TOWER_CATEGORY_MONEY)) {
             towerCountMessageValue = updateMoneyTowerCount();
-        } else if (category.equals(SoldierConstants.TOWER_CATEGORY_PAINT)) {
+        } else if (category.equals(GameConstants.TOWER_CATEGORY_PAINT)) {
             towerCountMessageValue = updatePaintTowerCount();
-        } else if (category.equals(SoldierConstants.TOWER_CATEGORY_DEFENSE)) {
+        } else if (category.equals(GameConstants.TOWER_CATEGORY_DEFENSE)) {
             towerCountMessageValue = updateDefenseTowerCount();
         }
         
@@ -47,7 +49,7 @@ final class SoldierTowerCountManager {
         int currentMoneyCount = RobotPlayer.getGlobalMoneyTowerCount();
         int newCount = (currentMoneyCount >= 0 ? currentMoneyCount : 0) + 1;
         RobotPlayer.setGlobalMoneyTowerCount(newCount);
-        return SoldierConstants.MONEY_TOWER_MESSAGE_BASE + newCount;
+        return GameConstants.MONEY_TOWER_MESSAGE_BASE + newCount;
     }
 
     /**
@@ -60,7 +62,7 @@ final class SoldierTowerCountManager {
         int currentPaintCount = RobotPlayer.getGlobalPaintTowerCount();
         int newCount = (currentPaintCount >= 0 ? currentPaintCount : 0) + 1;
         RobotPlayer.setGlobalPaintTowerCount(newCount);
-        return SoldierConstants.PAINT_TOWER_MESSAGE_BASE + newCount;
+        return GameConstants.PAINT_TOWER_MESSAGE_BASE + newCount;
     }
 
     /**
@@ -73,7 +75,7 @@ final class SoldierTowerCountManager {
         int currentDefenseCount = RobotPlayer.getGlobalDefenseTowerCount();
         int newCount = (currentDefenseCount >= 0 ? currentDefenseCount : 0) + 1;
         RobotPlayer.setGlobalDefenseTowerCount(newCount);
-        return SoldierConstants.DEFENSE_TOWER_MESSAGE_BASE + newCount;
+        return GameConstants.DEFENSE_TOWER_MESSAGE_BASE + newCount;
     }
 
     /**
