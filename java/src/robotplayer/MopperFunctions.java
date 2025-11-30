@@ -273,6 +273,10 @@ public class MopperFunctions extends RobotFunctions {
         // sense all ally robots near the user
         RobotInfo[] robotInfoList = rc.senseNearbyRobots(rc.getLocation(), -1, rc.getTeam()); 
 
+        if (robotInfoList.length < 1) {
+            return;
+        }
+
         for (RobotInfo info: robotInfoList) {
             
             // get ally location, paint amount, and type
