@@ -1,9 +1,13 @@
 package robotplayer.soldier;
 
+import robotplayer.common.GameConstants;
+
 /**
- * Centralized constants for soldier functionality.
- * This class provides all shared constants used across soldier utility classes,
- * making future tuning of heuristics significantly easier.
+ * Soldier-specific constants for strategic decision-making.
+ * Contains soldier-specific heuristics and thresholds used for tower building
+ * and tactical decisions.
+ * 
+ * General game constants (message bases, tower categories) are in GameConstants.
  * 
  * This is a utility class and cannot be instantiated.
  */
@@ -32,47 +36,51 @@ public final class SoldierConstants {
 
     /**
      * Message value base for Money Tower count updates.
-     * Messages with values 6000-6999 contain Money Tower count updates.
+     * Delegates to GameConstants for consistency.
      */
-    public static final int MONEY_TOWER_MESSAGE_BASE = 6000;
+    public static final int MONEY_TOWER_MESSAGE_BASE = GameConstants.MONEY_TOWER_MESSAGE_BASE;
 
     /**
      * Message value base for Paint Tower count updates.
-     * Messages with values 7000-7999 contain Paint Tower count updates.
+     * Delegates to GameConstants for consistency.
      */
-    public static final int PAINT_TOWER_MESSAGE_BASE = 7000;
+    public static final int PAINT_TOWER_MESSAGE_BASE = GameConstants.PAINT_TOWER_MESSAGE_BASE;
 
     /**
      * Message value base for Defense Tower count updates.
-     * Messages with values 8000-8999 contain Defense Tower count updates.
+     * Delegates to GameConstants for consistency.
      */
-    public static final int DEFENSE_TOWER_MESSAGE_BASE = 8000;
+    public static final int DEFENSE_TOWER_MESSAGE_BASE = GameConstants.DEFENSE_TOWER_MESSAGE_BASE;
 
     /**
      * Message value range for each tower type category.
-     * Each tower type uses a range of 1000 message values.
+     * Delegates to GameConstants for consistency.
      */
-    public static final int MESSAGE_VALUE_RANGE = 1000;
+    public static final int MESSAGE_VALUE_RANGE = GameConstants.MESSAGE_VALUE_RANGE;
 
     /**
      * Tower category constant for Money towers.
+     * Delegates to GameConstants for consistency.
      */
-    public static final String TOWER_CATEGORY_MONEY = "MONEY";
+    public static final String TOWER_CATEGORY_MONEY = GameConstants.TOWER_CATEGORY_MONEY;
 
     /**
      * Tower category constant for Paint towers.
+     * Delegates to GameConstants for consistency.
      */
-    public static final String TOWER_CATEGORY_PAINT = "PAINT";
+    public static final String TOWER_CATEGORY_PAINT = GameConstants.TOWER_CATEGORY_PAINT;
 
     /**
      * Tower category constant for Defense towers.
+     * Delegates to GameConstants for consistency.
      */
-    public static final String TOWER_CATEGORY_DEFENSE = "DEFENSE";
+    public static final String TOWER_CATEGORY_DEFENSE = GameConstants.TOWER_CATEGORY_DEFENSE;
 
     /**
      * Tower category constant for unknown tower types.
+     * Delegates to GameConstants for consistency.
      */
-    public static final String TOWER_CATEGORY_UNKNOWN = "UNKNOWN";
+    public static final String TOWER_CATEGORY_UNKNOWN = GameConstants.TOWER_CATEGORY_UNKNOWN;
 
     /**
      * Private constructor to prevent instantiation.

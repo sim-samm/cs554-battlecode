@@ -12,11 +12,36 @@ import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 
 import battlecode.common.*;
+import robotplayer.common.SpawnCoordinator;
+import robotplayer.common.UnitCounter;
+import robotplayer.common.QuotaCalculator;
 
 /*
  * Test file for the Mopper player
  */
 public class RobotPlayerTest {
+
+    /**
+     * Helper method to create appropriate tower handler based on tower type.
+     * Migrated from RobotPlayer.runTower() to use handler pattern.
+     */
+    private BaseTowerHandler createTowerHandler(UnitType towerType) {
+        if (towerType == UnitType.LEVEL_ONE_PAINT_TOWER || 
+            towerType == UnitType.LEVEL_TWO_PAINT_TOWER || 
+            towerType == UnitType.LEVEL_THREE_PAINT_TOWER) {
+            return new PaintTowerHandler();
+        } else if (towerType == UnitType.LEVEL_ONE_MONEY_TOWER || 
+                   towerType == UnitType.LEVEL_TWO_MONEY_TOWER || 
+                   towerType == UnitType.LEVEL_THREE_MONEY_TOWER) {
+            return new MoneyTowerHandler();
+        } else if (towerType == UnitType.LEVEL_ONE_DEFENSE_TOWER || 
+                   towerType == UnitType.LEVEL_TWO_DEFENSE_TOWER || 
+                   towerType == UnitType.LEVEL_THREE_DEFENSE_TOWER) {
+            return new DefenseTowerHandler();
+        }
+        // Default to PaintTowerHandler for tests (most tests use Paint Tower)
+        return new PaintTowerHandler();
+    }
 
     @Test
 	public void testSanity() {
@@ -66,7 +91,7 @@ public class RobotPlayerTest {
         int[] expectedSequence = {0, 1, 2, 0, 1, 2, 0, 1, 2, 0};
         
         for (int globalCounter = 0; globalCounter < 10; globalCounter++) {
-            int spawnIndex = RobotPlayer.calculateNextSpawnIndex(globalCounter);
+            int spawnIndex = SpawnCoordinator.calculateNextSpawnIndex(globalCounter);
             assertEquals("Spawn index should be " + expectedSequence[globalCounter] + " for globalCounter " + globalCounter,
                     expectedSequence[globalCounter], spawnIndex);
         }
@@ -78,13 +103,13 @@ public class RobotPlayerTest {
     @Test
     public void testSpawnIndexWrapsCorrectly() {
         // 1000 % 3 = 1, but after wrapping it should cycle back
-        assertEquals(0, RobotPlayer.calculateNextSpawnIndex(0));
-        assertEquals(1, RobotPlayer.calculateNextSpawnIndex(1));
-        assertEquals(2, RobotPlayer.calculateNextSpawnIndex(2));
-        assertEquals(0, RobotPlayer.calculateNextSpawnIndex(3));
-        assertEquals(1, RobotPlayer.calculateNextSpawnIndex(1000));
-        assertEquals(2, RobotPlayer.calculateNextSpawnIndex(1001));
-        assertEquals(0, RobotPlayer.calculateNextSpawnIndex(1002));
+        assertEquals(0, SpawnCoordinator.calculateNextSpawnIndex(0));
+        assertEquals(1, SpawnCoordinator.calculateNextSpawnIndex(1));
+        assertEquals(2, SpawnCoordinator.calculateNextSpawnIndex(2));
+        assertEquals(0, SpawnCoordinator.calculateNextSpawnIndex(3));
+        assertEquals(1, SpawnCoordinator.calculateNextSpawnIndex(1000));
+        assertEquals(2, SpawnCoordinator.calculateNextSpawnIndex(1001));
+        assertEquals(0, SpawnCoordinator.calculateNextSpawnIndex(1002));
     }
 
     /**
@@ -93,9 +118,9 @@ public class RobotPlayerTest {
      */
     @Test
     public void testSpawnIndexToUnitTypeMapping() {
-        assertEquals(UnitType.SPLASHER, RobotPlayer.getUnitTypeForSpawnIndex(0));
-        assertEquals(UnitType.SOLDIER, RobotPlayer.getUnitTypeForSpawnIndex(1));
-        assertEquals(UnitType.MOPPER, RobotPlayer.getUnitTypeForSpawnIndex(2));
+        assertEquals(UnitType.SPLASHER, SpawnCoordinator.getUnitTypeForSpawnIndex(0));
+        assertEquals(UnitType.SOLDIER, SpawnCoordinator.getUnitTypeForSpawnIndex(1));
+        assertEquals(UnitType.MOPPER, SpawnCoordinator.getUnitTypeForSpawnIndex(2));
     }
 
     /**
@@ -161,8 +186,9 @@ public class RobotPlayerTest {
         ArgumentCaptor<UnitType> unitTypeCaptor = ArgumentCaptor.forClass(UnitType.class);
         
         int numCalls = 6;
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
         for (int i = 0; i < numCalls; i++) {
-            RobotPlayer.runTower(rc);
+            handler.run(rc);
         }
         
         // Verify that buildRobot was called (production occurred)
@@ -238,9 +264,10 @@ public class RobotPlayerTest {
         when(rc.canBuildRobot(eq(UnitType.MOPPER), any(MapLocation.class))).thenReturn(false);
         when(rc.canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class))).thenReturn(true);
         
-        // Call runTower - should try SPLASHER first (quota unmet), fail, then try SOLDIER and succeed
+        // Call handler.run() - should try SPLASHER first (quota unmet), fail, then try SOLDIER and succeed
         // Note: Mopper is blocked when Splasher quota is unmet (new implementation)
-        RobotPlayer.runTower(rc);
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify it tried SPLASHER (quota unmet, but build failed) and then SOLDIER (succeeded)
         // Note: Mopper attempts might be made but blocked by quota check
@@ -304,9 +331,10 @@ public class RobotPlayerTest {
         // Paint < 300 and Splasher quota unmet (0 < 1) -> ALL production blocked
         // Result: NO production should occur (paint saving to accumulate 300 for Splasher)
         
-        // Call runTower multiple times
+        // Call handler.run() multiple times
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
         for (int i = 0; i < 3; i++) {
-            RobotPlayer.runTower(rc);
+            handler.run(rc);
         }
         
         // Verify NO production occurred (buildRobot never called)
@@ -395,8 +423,9 @@ public class RobotPlayerTest {
         // Call runTower multiple times and capture buildRobot calls
         ArgumentCaptor<UnitType> unitTypeCaptor = ArgumentCaptor.forClass(UnitType.class);
         
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
         for (int i = 0; i < expectedSequence.length; i++) {
-            RobotPlayer.runTower(rc);
+            handler.run(rc);
         }
         
         // Verify all calls were made and check the sequence
@@ -456,12 +485,31 @@ public class RobotPlayerTest {
     // =====================================================================================================
 
     /**
-     * Helper method to call private static methods using reflection.
+     * Helper method to call methods from utility classes.
+     * Maps old RobotPlayer method names to new utility class methods.
      */
     private Object callPrivateMethod(String methodName, RobotController rc, Class<?>... paramTypes) throws Exception {
-        java.lang.reflect.Method method = RobotPlayer.class.getDeclaredMethod(methodName, paramTypes);
-        method.setAccessible(true);
-        return method.invoke(null, rc);
+        // Map old RobotPlayer method names to new utility class methods
+        switch (methodName) {
+            case "countNearbySplashers":
+                return UnitCounter.countNearbySplashers(rc);
+            case "countNearbyMoppers":
+                return UnitCounter.countNearbyMoppers(rc);
+            case "countNearbySoldiers":
+                return UnitCounter.countNearbySoldiers(rc);
+            case "countNearbyTowers":
+                return UnitCounter.countNearbyTowers(rc);
+            case "calculateMinimumSplasherQuota":
+                return QuotaCalculator.calculateMinimumSplasherQuota(rc);
+            case "getCurrentSplasherCount":
+                return QuotaCalculator.getCurrentSplasherCount(rc);
+            case "getGlobalMopperCount":
+                return QuotaCalculator.getGlobalMopperCount(rc);
+            case "getGlobalSoldierCount":
+                return QuotaCalculator.getGlobalSoldierCount(rc);
+            default:
+                throw new NoSuchMethodException("Method " + methodName + " not found in utility classes");
+        }
     }
 
     /**
@@ -937,8 +985,9 @@ public class RobotPlayerTest {
         // Mock senseNearbyRobots to return empty array
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify globalSplasherCount was updated to 5
         assertEquals("globalSplasherCount should be updated to 5 from message", 5, RobotPlayer.globalSplasherCount);
@@ -979,8 +1028,9 @@ public class RobotPlayerTest {
         // Mock senseNearbyRobots to return empty array
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify globalMopperCount was updated to 3
         assertEquals("globalMopperCount should be updated to 3 from message", 3, RobotPlayer.globalMopperCount);
@@ -1022,8 +1072,9 @@ public class RobotPlayerTest {
         // Mock senseNearbyRobots to return empty array
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify globalSplasherCount remains 5 (not updated to lower value)
         assertEquals("globalSplasherCount should remain 5 (not updated to lower value)", 5, RobotPlayer.globalSplasherCount);
@@ -1065,8 +1116,9 @@ public class RobotPlayerTest {
         // Mock senseNearbyRobots to return empty array
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify globalMopperCount remains 4 (not updated to lower value)
         assertEquals("globalMopperCount should remain 4 (not updated to lower value)", 4, RobotPlayer.globalMopperCount);
@@ -1111,8 +1163,9 @@ public class RobotPlayerTest {
         // Mock canSendMessage and sendMessage
         when(rc.canSendMessage(any(MapLocation.class), anyInt())).thenReturn(true);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify broadcastMessage was called with Splasher count message (4000 + 1 = 4001)
         verify(rc, atLeastOnce()).broadcastMessage(4001);
@@ -1155,8 +1208,9 @@ public class RobotPlayerTest {
         // Mock canSendMessage and sendMessage
         when(rc.canSendMessage(any(MapLocation.class), anyInt())).thenReturn(true);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify broadcastMessage was called with Mopper count message (5000 + 2 = 5002)
         verify(rc, atLeastOnce()).broadcastMessage(5002);
@@ -1181,6 +1235,7 @@ public class RobotPlayerTest {
         RobotPlayer.spawnIndex = 0;
         RobotPlayer.turnCount = 0;
         RobotPlayer.savingChips = false;
+        RobotPlayer.hasBroadcastedTowerType = true; // Prevent new tower broadcast from triggering
         
         RobotController rc = mock(RobotController.class);
         when(rc.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
@@ -1211,8 +1266,9 @@ public class RobotPlayerTest {
         // Mock canSendMessage and sendMessage
         when(rc.canSendMessage(any(MapLocation.class), anyInt())).thenReturn(true);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify broadcastMessage was NOT called (aggregated count not higher than global, and not round 0)
         verify(rc, never()).broadcastMessage(anyInt());
@@ -1264,8 +1320,9 @@ public class RobotPlayerTest {
         when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
         when(rc.canBuildRobot(eq(UnitType.SPLASHER), any(MapLocation.class))).thenReturn(true);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify Splasher was built (highest priority)
         verify(rc, times(1)).buildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
@@ -1310,8 +1367,9 @@ public class RobotPlayerTest {
         when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
         when(rc.canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class))).thenReturn(true);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify Soldier was built (Splasher quota met, Soldier quota unmet)
         verify(rc, times(1)).buildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
@@ -1361,8 +1419,9 @@ public class RobotPlayerTest {
         when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
         when(rc.canBuildRobot(eq(UnitType.MOPPER), any(MapLocation.class))).thenReturn(true);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify Mopper was built (Splasher and Soldier quotas met, Mopper quota unmet)
         verify(rc, times(1)).buildRobot(eq(UnitType.MOPPER), any(MapLocation.class));
@@ -1413,8 +1472,9 @@ public class RobotPlayerTest {
         when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
         when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify Mopper was NOT built (blocked because Splasher quota unmet and paint < 300)
         verify(rc, never()).buildRobot(eq(UnitType.MOPPER), any(MapLocation.class));
@@ -1459,8 +1519,9 @@ public class RobotPlayerTest {
         when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
         when(rc.canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class))).thenReturn(true);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify Splasher was NOT built (insufficient resources: chips < 400)
         verify(rc, never()).buildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
@@ -1504,8 +1565,9 @@ public class RobotPlayerTest {
         // No nearby Splashers, so quota unmet
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify savingChips was set to true (quota-based forced saving)
         assertTrue("savingChips should be true when Splasher quota unmet and resources low", RobotPlayer.savingChips);
@@ -1546,8 +1608,9 @@ public class RobotPlayerTest {
         // No nearby Splashers, so quota unmet
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify SAVE_CHIPS message was broadcast (quota-based forced saving)
         verify(rc, times(1)).broadcastMessage(1111);
@@ -1589,8 +1652,9 @@ public class RobotPlayerTest {
         when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
         when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify savingChips was set to false (auto-disable when chips >= 1400 and paint >= 300)
         assertFalse("savingChips should be false when chips >= 1400 and paint >= 300", RobotPlayer.savingChips);
@@ -1643,8 +1707,9 @@ public class RobotPlayerTest {
         when(rc.canBuildRobot(eq(UnitType.SOLDIER), any(MapLocation.class))).thenReturn(false); // Soldier quota met, so won't build
         when(rc.canBuildRobot(eq(UnitType.MOPPER), any(MapLocation.class))).thenReturn(true); // Mopper quota unmet, should build
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify Mopper was built (Splasher quota met, Soldier quota met, Mopper quota unmet)
         verify(rc, times(1)).buildRobot(eq(UnitType.MOPPER), any(MapLocation.class));
@@ -1689,8 +1754,9 @@ public class RobotPlayerTest {
         when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
         when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify NO production occurred (paint < 300 blocks all production when Splasher quota unmet)
         verify(rc, never()).buildRobot(any(UnitType.class), any(MapLocation.class));
@@ -1736,8 +1802,9 @@ public class RobotPlayerTest {
         when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
         when(rc.canBuildRobot(eq(UnitType.SPLASHER), any(MapLocation.class))).thenReturn(true);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify Splasher was built (quota unmet, resources sufficient)
         verify(rc, times(1)).buildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
@@ -1786,8 +1853,9 @@ public class RobotPlayerTest {
         // Mock canSendMessage and sendMessage
         when(rc.canSendMessage(any(MapLocation.class), anyInt())).thenReturn(true);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify globalSplasherCount was updated from message
         assertEquals("globalSplasherCount should be updated from message", 5, RobotPlayer.globalSplasherCount);
@@ -1851,7 +1919,8 @@ public class RobotPlayerTest {
         when(rc.canBuildRobot(eq(UnitType.MOPPER), any(MapLocation.class))).thenReturn(true);
         
         // Turn 1: Build Splasher
-        RobotPlayer.runTower(rc);
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         verify(rc, times(1)).buildRobot(eq(UnitType.SPLASHER), any(MapLocation.class));
         
         // Reset mock to clear previous verifications
@@ -1875,7 +1944,7 @@ public class RobotPlayerTest {
         RobotPlayer.globalSplasherCount = 1;
         
         // Turn 2: Build Soldier (Splasher quota met)
-        RobotPlayer.runTower(rc);
+        handler.run(rc);
         verify(rc, times(1)).buildRobot(eq(UnitType.SOLDIER), any(MapLocation.class));
         
         // Reset mock again
@@ -1898,7 +1967,7 @@ public class RobotPlayerTest {
         when(rc.canBuildRobot(eq(UnitType.MOPPER), any(MapLocation.class))).thenReturn(true);
         
         // Turn 3: Build Mopper (Splasher and Soldier quotas met)
-        RobotPlayer.runTower(rc);
+        handler.run(rc);
         verify(rc, times(1)).buildRobot(eq(UnitType.MOPPER), any(MapLocation.class));
         
         // Reset static variables
@@ -1941,8 +2010,9 @@ public class RobotPlayerTest {
         when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
         when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
         
-        // Call runTower - should handle -1 values correctly
-        RobotPlayer.runTower(rc);
+        // Call handler.run() - should handle -1 values correctly
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify production occurred (negative counts handled correctly)
         verify(rc, atLeastOnce()).buildRobot(any(UnitType.class), any(MapLocation.class));
@@ -1984,8 +2054,9 @@ public class RobotPlayerTest {
         when(rc.onTheMap(any(MapLocation.class))).thenReturn(true);
         when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
         
-        // Call runTower - should handle zero counts correctly
-        RobotPlayer.runTower(rc);
+        // Call handler.run() - should handle zero counts correctly
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify production occurred (zero counts handled correctly)
         verify(rc, atLeastOnce()).buildRobot(any(UnitType.class), any(MapLocation.class));
@@ -2028,8 +2099,9 @@ public class RobotPlayerTest {
         // Mock senseNearbyRobots to return empty array
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
-        // Call runTower
-        RobotPlayer.runTower(rc);
+        // Call handler.run()
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify globalSplasherCount was updated to 999 (high count handled correctly)
         assertEquals("globalSplasherCount should handle very high counts", 999, RobotPlayer.globalSplasherCount);
@@ -2077,7 +2149,8 @@ public class RobotPlayerTest {
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
         // Call the method
-        RobotPlayer.runTower(rc);
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify savingChips was set to true
         assertTrue("savingChips should be true when chips < 1400", RobotPlayer.savingChips);
@@ -2128,7 +2201,8 @@ public class RobotPlayerTest {
         when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
         
         // Call the method
-        RobotPlayer.runTower(rc);
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify savingChips was set to false
         assertFalse("savingChips should be false when chips >= 1400", RobotPlayer.savingChips);
@@ -2180,7 +2254,8 @@ public class RobotPlayerTest {
         when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
         
         // Call the method
-        RobotPlayer.runTower(rc);
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify savingChips was set to true
         assertTrue("savingChips should be true after receiving SAVE_CHIPS message", RobotPlayer.savingChips);
@@ -2232,7 +2307,8 @@ public class RobotPlayerTest {
         when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
         
         // Call the method
-        RobotPlayer.runTower(rc);
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify savingChips was set to false
         assertFalse("savingChips should be false after receiving STOP_SAVING message", RobotPlayer.savingChips);
@@ -2281,7 +2357,8 @@ public class RobotPlayerTest {
         when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
         
         // Call the method
-        RobotPlayer.runTower(rc);
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify savingChips was set to false (unconditionally)
         assertFalse("savingChips should be false after receiving TOWER_BUILT message", RobotPlayer.savingChips);
@@ -2337,7 +2414,8 @@ public class RobotPlayerTest {
         when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
         
         // Call the method
-        RobotPlayer.runTower(rc);
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify savingChips was set to false (TOWER_BUILT takes precedence)
         assertFalse("savingChips should be false when TOWER_BUILT received, even if SAVE_CHIPS also received", RobotPlayer.savingChips);
@@ -2384,7 +2462,8 @@ public class RobotPlayerTest {
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         
         // Call the method
-        RobotPlayer.runTower(rc);
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify production was skipped (buildRobot not called)
         verify(rc, never()).buildRobot(any(UnitType.class), any(MapLocation.class));
@@ -2434,7 +2513,8 @@ public class RobotPlayerTest {
         when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
         
         // Call the method
-        RobotPlayer.runTower(rc);
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify TOWER_BUILT message was relayed only once (deduplication)
         verify(rc, times(1)).broadcastMessage(3333);
@@ -2486,7 +2566,8 @@ public class RobotPlayerTest {
         when(rc.canBuildRobot(any(UnitType.class), any(MapLocation.class))).thenReturn(true);
         
         // Call the method
-        RobotPlayer.runTower(rc);
+        BaseTowerHandler handler = createTowerHandler(UnitType.LEVEL_ONE_PAINT_TOWER);
+        handler.run(rc);
         
         // Verify TOWER_BUILT takes precedence: savingChips should be false
         assertFalse("savingChips should be false when TOWER_BUILT received, even if SAVE_CHIPS received first", RobotPlayer.savingChips);

@@ -1,23 +1,40 @@
-package robotplayer.soldier;
+package robotplayer.common;
 
 import battlecode.common.*;
+import java.util.Map;
 
 /**
- * Utility functions for tower type identification and counting.
+ * General utility functions for tower type identification and counting.
  * Provides helper methods to check tower types and count towers.
+ * These utilities are used across all unit types.
  * 
  * This is a utility class and cannot be instantiated.
  */
-public final class SoldierTowerUtils {
+public final class TowerUtils {
 
     /**
-     * Helper function: isTowerType
+     * Static map mapping tower UnitTypes to their level (1, 2, or 3).
+     * Provides O(1) lookup performance and minimal cyclomatic complexity.
+     */
+    private static final Map<UnitType, Integer> TOWER_LEVEL_MAP = Map.of(
+        UnitType.LEVEL_ONE_PAINT_TOWER, 1,
+        UnitType.LEVEL_ONE_MONEY_TOWER, 1,
+        UnitType.LEVEL_ONE_DEFENSE_TOWER, 1,
+        UnitType.LEVEL_TWO_PAINT_TOWER, 2,
+        UnitType.LEVEL_TWO_MONEY_TOWER, 2,
+        UnitType.LEVEL_TWO_DEFENSE_TOWER, 2,
+        UnitType.LEVEL_THREE_PAINT_TOWER, 3,
+        UnitType.LEVEL_THREE_MONEY_TOWER, 3,
+        UnitType.LEVEL_THREE_DEFENSE_TOWER, 3
+    );
+
+    /**
      * Checks if a UnitType is any level of Paint, Money, or Defense tower.
      * 
      * @param type The UnitType to check
      * @return true if type is any tower type, false otherwise
      */
-    static boolean isTowerType(UnitType type) {
+    public static boolean isTowerType(UnitType type) {
         return type == UnitType.LEVEL_ONE_PAINT_TOWER ||
                type == UnitType.LEVEL_TWO_PAINT_TOWER ||
                type == UnitType.LEVEL_THREE_PAINT_TOWER ||
@@ -30,7 +47,6 @@ public final class SoldierTowerUtils {
     }
 
     /**
-     * Helper function: isMoneyTower
      * Checks if a UnitType is any level of Money tower.
      * 
      * @param towerType The UnitType to check
@@ -43,7 +59,6 @@ public final class SoldierTowerUtils {
     }
 
     /**
-     * Helper function: isPaintTower
      * Checks if a UnitType is any level of Paint tower.
      * 
      * @param towerType The UnitType to check
@@ -56,7 +71,6 @@ public final class SoldierTowerUtils {
     }
 
     /**
-     * Helper function: isDefenseTower
      * Checks if a UnitType is any level of Defense tower.
      * 
      * @param towerType The UnitType to check
@@ -69,23 +83,33 @@ public final class SoldierTowerUtils {
     }
 
     /**
-     * Helper function: getTowerCategory
      * Determines the category (MONEY, PAINT, DEFENSE) of a tower type.
      * 
      * @param towerType The UnitType to categorize
      * @return Category string (MONEY, PAINT, DEFENSE, or UNKNOWN)
      */
-    static String getTowerCategory(UnitType towerType) {
+    public static String getTowerCategory(UnitType towerType) {
         if (isMoneyTower(towerType)) {
-            return SoldierConstants.TOWER_CATEGORY_MONEY;
+            return GameConstants.TOWER_CATEGORY_MONEY;
         }
         if (isPaintTower(towerType)) {
-            return SoldierConstants.TOWER_CATEGORY_PAINT;
+            return GameConstants.TOWER_CATEGORY_PAINT;
         }
         if (isDefenseTower(towerType)) {
-            return SoldierConstants.TOWER_CATEGORY_DEFENSE;
+            return GameConstants.TOWER_CATEGORY_DEFENSE;
         }
-        return SoldierConstants.TOWER_CATEGORY_UNKNOWN;
+        return GameConstants.TOWER_CATEGORY_UNKNOWN;
+    }
+
+    /**
+     * Returns the level of a tower type (1, 2, or 3).
+     * Works for Paint, Money, and Defense towers.
+     * 
+     * @param type The UnitType to check
+     * @return The tower level (1, 2, or 3), or 0 if not a tower type
+     */
+    public static int getTowerLevel(UnitType type) {
+        return TOWER_LEVEL_MAP.getOrDefault(type, 0);
     }
 
     /**
@@ -114,13 +138,12 @@ public final class SoldierTowerUtils {
     }
 
     /**
-     * Helper function: countTowersInArray
      * Counts the number of towers in a RobotInfo array.
      * 
      * @param robots Array of RobotInfo to count
      * @return Number of towers found
      */
-    static int countTowersInArray(RobotInfo[] robots) {
+    public static int countTowersInArray(RobotInfo[] robots) {
         if (robots == null) {
             return 0;
         }
@@ -137,7 +160,7 @@ public final class SoldierTowerUtils {
      * Private constructor to prevent instantiation.
      * This is a utility class and should not be instantiated.
      */
-    private SoldierTowerUtils() {
+    private TowerUtils() {
         throw new AssertionError("Utility class cannot be instantiated");
     }
 }
