@@ -224,8 +224,8 @@ public class MopperFunctions extends RobotFunctions {
                 return;
             }
 
-            // sense all ally robots near the user
-            RobotInfo[] robotInfoList = rc.senseNearbyRobots(rc.getLocation(), -1, rc.getTeam()); 
+            // sense all ally robots near the user (within √2 range for paint transfer)
+            RobotInfo[] robotInfoList = rc.senseNearbyRobots(2, rc.getTeam()); 
     
             // check for paint towers
             for (RobotInfo towers: robotInfoList) {
@@ -270,8 +270,8 @@ public class MopperFunctions extends RobotFunctions {
             return;
         }
 
-        // sense all ally robots near the user
-        RobotInfo[] robotInfoList = rc.senseNearbyRobots(rc.getLocation(), -1, rc.getTeam()); 
+        // sense all ally robots near the user (within √2 range for paint transfer)
+        RobotInfo[] robotInfoList = rc.senseNearbyRobots(2, rc.getTeam()); 
 
         for (RobotInfo info: robotInfoList) {
             
