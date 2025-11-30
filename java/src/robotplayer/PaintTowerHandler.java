@@ -2,6 +2,7 @@ package robotplayer;
 
 import battlecode.common.*;
 import robotplayer.common.TowerUtils;
+import robotplayer.common.TowerUpgradeConstants;
 
 /**
  * Handler for Paint Tower unit type.
@@ -15,13 +16,8 @@ public class PaintTowerHandler extends BaseTowerHandler {
     // Paint generation per turn at each level (for indicator/display).
     private static final int[] PAINTS_PER_TURN = {20, 30, 40};
     
-    // Actual upgrade costs per Battlecode specifications
-    private static final int UPGRADE_L1_TO_L2_COST = 2500;
-    private static final int UPGRADE_L2_TO_L3_COST = 5000;
-    private static final int SAFETY_BUFFER = 500;
-    
-    // High threshold for autonomous upgrade override (ignores saving state)
-    private static final int AUTONOMOUS_UPGRADE_THRESHOLD = 10000;
+    // Upgrade costs and thresholds are now shared via TowerUpgradeConstants
+    // This maintains DRY principle and ensures consistency across tower types
     
     // Each tower tracks its saving state as an instance variable.
     // This is tower-specific state that doesn't need team-wide synchronization.
@@ -39,7 +35,7 @@ public class PaintTowerHandler extends BaseTowerHandler {
         int currentChips = rc.getChips();
         
         // High threshold override: towers with massive surpluses ignore saving completely
-        if (currentChips >= AUTONOMOUS_UPGRADE_THRESHOLD) {
+        if (currentChips >= TowerUpgradeConstants.AUTONOMOUS_UPGRADE_THRESHOLD) {
             return false;
         }
         
@@ -178,9 +174,9 @@ public class PaintTowerHandler extends BaseTowerHandler {
     private int getUpgradeCost(int currentLevel) {
         switch (currentLevel) {
             case 1:
-                return UPGRADE_L1_TO_L2_COST;
+                return TowerUpgradeConstants.UPGRADE_L1_TO_L2_COST;
             case 2:
-                return UPGRADE_L2_TO_L3_COST;
+                return TowerUpgradeConstants.UPGRADE_L2_TO_L3_COST;
             case 3:
                 return 0; // Already at max level
             default:
@@ -195,7 +191,7 @@ public class PaintTowerHandler extends BaseTowerHandler {
      */
     private int getRequiredChipsForUpgrade(int currentLevel) {
         int upgradeCost = getUpgradeCost(currentLevel);
-        return upgradeCost > 0 ? upgradeCost + SAFETY_BUFFER : 0;
+        return upgradeCost > 0 ? upgradeCost + TowerUpgradeConstants.SAFETY_BUFFER : 0;
     }
     
     /**

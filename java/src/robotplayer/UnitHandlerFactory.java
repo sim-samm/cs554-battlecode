@@ -54,6 +54,11 @@ public class UnitHandlerFactory {
             case LEVEL_THREE_PAINT_TOWER:
                 handler = new PaintTowerHandler();
                 break;
+            case LEVEL_ONE_MONEY_TOWER:
+            case LEVEL_TWO_MONEY_TOWER:
+            case LEVEL_THREE_MONEY_TOWER:
+                handler = new MoneyTowerHandler();
+                break;
             // Other unit types will be added in future refactoring steps
             default:
                 // Return null for unsupported types

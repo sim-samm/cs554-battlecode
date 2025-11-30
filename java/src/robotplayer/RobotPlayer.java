@@ -231,6 +231,14 @@ public class RobotPlayer {
                             towerHandler.run(rc);
                         }
                         break;
+                    case LEVEL_ONE_MONEY_TOWER:
+                    case LEVEL_TWO_MONEY_TOWER:
+                    case LEVEL_THREE_MONEY_TOWER:
+                        UnitHandler moneyTowerHandler = UnitHandlerFactory.create(rc);
+                        if (moneyTowerHandler != null) {
+                            moneyTowerHandler.run(rc);
+                        }
+                        break;
                     default: runTower(rc); break;
                     }
                 //}
@@ -1363,9 +1371,9 @@ public class RobotPlayer {
         UnitType t = rc.getType();
         if (t == UnitType.LEVEL_ONE_DEFENSE_TOWER || t == UnitType.LEVEL_TWO_DEFENSE_TOWER || t == UnitType.LEVEL_THREE_DEFENSE_TOWER) {
             DefenseTowerFunctions.runDefenseTower(rc);
-        } else if (t == UnitType.LEVEL_ONE_MONEY_TOWER || t == UnitType.LEVEL_TWO_MONEY_TOWER || t == UnitType.LEVEL_THREE_MONEY_TOWER) {
-            MoneyTowerFunctions.runMoneyTower(rc, savingChips);
         }
+        // Money towers are now handled via MoneyTowerHandler through UnitHandlerFactory
+        // No longer need to call MoneyTowerFunctions.runMoneyTower() here
     }
 
     /**
