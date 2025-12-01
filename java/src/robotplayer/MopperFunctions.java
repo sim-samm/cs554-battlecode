@@ -246,6 +246,21 @@ public class MopperFunctions extends RobotFunctions {
         // end
     }
 
+    public static int determineTotalPaintAmount(UnitType allyType) throws GameActionException{
+        int totalPaintAmount = 0;
+        if (allyType == UnitType.SOLDIER) {
+            totalPaintAmount = 200;
+        } else if (allyType == UnitType.SPLASHER) {
+            totalPaintAmount = 300;
+        } else if (allyType == UnitType.MOPPER) {
+            totalPaintAmount = 100;
+        } else { // towers can store 1000 paint
+            totalPaintAmount = 1000;
+        }
+
+        return totalPaintAmount;
+    }
+
 
     /*
      * Mopper: Transfer paint to a given ally robot
@@ -286,16 +301,8 @@ public class MopperFunctions extends RobotFunctions {
 
             // determine the condition for transferring paint
             // based on the total paint capacity of a specific robot
-            int totalPaintAmount = 0;
-            if (allyType == UnitType.SOLDIER) {
-                totalPaintAmount = 200;
-            } else if (allyType == UnitType.SPLASHER) {
-                totalPaintAmount = 300;
-            } else if (allyType == UnitType.MOPPER) {
-                totalPaintAmount = 100;
-            } else { // towers can store 1000 paint
-                totalPaintAmount = 1000;
-            }
+            int totalPaintAmount = determineTotalPaintAmount(allyType);
+
             // If the mopper can transfer paint to the location, it will do so
             // only transfer paint if the ally is a robot (not a tower) and the ally has 50% or less paint remaining
             if (allyType == UnitType.SOLDIER || allyType == UnitType.SPLASHER || allyType == UnitType.MOPPER) {
