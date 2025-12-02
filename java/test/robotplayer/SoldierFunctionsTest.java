@@ -2460,5 +2460,84 @@ public class SoldierFunctionsTest {
         // Verify that readMessages was called (indicating run() executed)
         verify(rc, atLeastOnce()).readMessages(anyInt());
     }
+    /**
+     * Simplified tests for disrupted pattern detection in SoldierHandler.
+     * Verifies stall detection without static mocking.
+     */
+    @Test
+    public void testDisruptedPatternRemarkedAsDefense() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        SoldierHandler handler = new SoldierHandler();
+        MapLocation targetLoc = new MapLocation(0, 0);
+        when(rc.getLocation()).thenReturn(new MapLocation(1, 1));
+        when(rc.getID()).thenReturn(123);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getChips()).thenReturn(500);
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        when(rc.senseRobotAtLocation(any(MapLocation.class))).thenReturn(null);
+        when(rc.senseNearbyRuins(-1)).thenReturn(new MapLocation[]{targetLoc});
+        MapInfo patternTileMock = mock(MapInfo.class);
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(new MapInfo[]{patternTileMock});
+        when(patternTileMock.getMark()).thenReturn(PaintType.ALLY_PRIMARY);
+        when(patternTileMock.getPaint()).thenReturn(PaintType.EMPTY);
+        when(patternTileMock.getMapLocation()).thenReturn(new MapLocation(2, 2));
+        when(patternTileMock.hasRuin()).thenReturn(true);
+        MapInfo markInfoMock = mock(MapInfo.class);
+        when(rc.senseMapInfo(any(MapLocation.class))).thenReturn(markInfoMock);
+        when(markInfoMock.getMark()).thenReturn(PaintType.ALLY_PRIMARY); // Assume already marked
+        when(rc.canAttack(any(MapLocation.class))).thenReturn(false); // Stall simulation
+        when(rc.canCompleteTowerPattern(any(UnitType.class), any(MapLocation.class))).thenReturn(false);
+        when(rc.isMovementReady()).thenReturn(true);
+        when(rc.canMove(any(Direction.class))).thenReturn(true);
+        when(rc.canRemoveMark(any(MapLocation.class))).thenReturn(true);
+        when(rc.canMarkTowerPattern(eq(UnitType.LEVEL_ONE_DEFENSE_TOWER), eq(targetLoc))).thenReturn(true);
+    
+        for (int i = 0; i < 6; i++) {
+            handler.run(rc);
+        }
+    
+        verify(rc, atLeastOnce()).removeMark(any(MapLocation.class));
+        verify(rc).markTowerPattern(eq(UnitType.LEVEL_ONE_DEFENSE_TOWER), eq(targetLoc));
+    }
+    
+    @Test
+    public void testDisruptedPatternAbandonedIfCannotRemark() throws GameActionException {
+        RobotController rc = mock(RobotController.class);
+        SoldierHandler handler = new SoldierHandler();
+        MapLocation targetLoc = new MapLocation(0, 0);
+        when(rc.getLocation()).thenReturn(new MapLocation(1, 1));
+        when(rc.getID()).thenReturn(123);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.getChips()).thenReturn(500);
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        when(rc.senseRobotAtLocation(any(MapLocation.class))).thenReturn(null);
+        when(rc.senseNearbyRuins(-1)).thenReturn(new MapLocation[]{targetLoc});
+        MapInfo patternTileMock = mock(MapInfo.class);
+        when(rc.senseNearbyMapInfos(targetLoc, 8)).thenReturn(new MapInfo[]{patternTileMock});
+        when(patternTileMock.getMark()).thenReturn(PaintType.ALLY_PRIMARY);
+        when(patternTileMock.getPaint()).thenReturn(PaintType.EMPTY);
+        when(patternTileMock.getMapLocation()).thenReturn(new MapLocation(2, 2));
+        when(patternTileMock.hasRuin()).thenReturn(true);
+        MapInfo markInfoMock = mock(MapInfo.class);
+        when(rc.senseMapInfo(any(MapLocation.class))).thenReturn(markInfoMock);
+        when(markInfoMock.getMark()).thenReturn(PaintType.ALLY_PRIMARY); // Assume already marked
+        when(rc.canAttack(any(MapLocation.class))).thenReturn(false); // Stall simulation
+        when(rc.canCompleteTowerPattern(any(UnitType.class), any(MapLocation.class))).thenReturn(false);
+        when(rc.isMovementReady()).thenReturn(true);
+        when(rc.canMove(any(Direction.class))).thenReturn(true);
+        when(rc.canRemoveMark(any(MapLocation.class))).thenReturn(true);
+        when(rc.canMarkTowerPattern(eq(UnitType.LEVEL_ONE_DEFENSE_TOWER), eq(targetLoc))).thenReturn(false);
+    
+        for (int i = 0; i < 6; i++) {
+            handler.run(rc);
+        }
+    
+        verify(rc, atLeastOnce()).removeMark(any(MapLocation.class));
+        verify(rc).senseNearbyRobots(eq(-1), eq(Team.B)); // Transition to attack
+    }
+
+
 }
 

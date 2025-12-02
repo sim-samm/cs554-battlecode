@@ -81,7 +81,13 @@ public final class SoldierConstants {
      * Delegates to GameConstants for consistency.
      */
     public static final String TOWER_CATEGORY_UNKNOWN = GameConstants.TOWER_CATEGORY_UNKNOWN;
-
+    
+    /**
+     * Threshold for detecting disrupted patterns (turns without painting).
+     * If no painting occurs for more than this number of turns, the pattern is considered disrupted.
+     */
+    public static final int DISRUPTED_PATTERN_THRESHOLD = 3;
+    
     /**
      * Private constructor to prevent instantiation.
      * This is a utility class and should not be instantiated.
