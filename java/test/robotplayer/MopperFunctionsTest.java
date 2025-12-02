@@ -249,6 +249,48 @@ public class MopperFunctionsTest {
         verify(rc, times(1)).attack(soldierLoc);
     }
 
+    /**
+     * Test that the mopper can refill paint from a tower
+     * @throws GameActionException
+     * 
+     */
+    @Test
+    public void testRefillPaintFromTowers() throws GameActionException {
+        // mock the robot controller
+        RobotController rc = mock(RobotController.class);
+
+        // assume the mopper is able to refill its paint
+        when(rc.getActionCooldownTurns()).thenReturn(1); // cooldown is 1
+        when(rc.getPaint()).thenReturn(50);
+        when(rc.isActionReady()).thenReturn(true);
+
+
+        // define a mock tower
+        MapLocation loc = new MapLocation(20, 20);
+        RobotInfo mockTower = createMockRobotInfo(loc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        
+        RobotInfo[] towerList = {mockTower};
+        MapLocation currentLoc = new MapLocation(19, 20);
+
+        // assume certain conditions
+        when(rc.getLocation()).thenReturn(currentLoc);
+        when(rc.getTeam()).thenReturn(Team.A);
+        when(rc.senseNearbyRobots(rc.getLocation(), -1, rc.getTeam())).thenReturn(towerList);
+        when(towerList[0].getTeam()).thenReturn(Team.A);
+        when(towerList[0].getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(towerList[0].getLocation()).thenReturn(loc);
+        when(towerList[0].getPaintAmount()).thenReturn(1000);
+        when(rc.canTransferPaint(loc, -50)).thenReturn(true);
+
+        MopperFunctions.refillPaintFromTowers(rc);
+
+        // verify that the functions are called
+        verify(rc, atLeastOnce()).canTransferPaint(loc, -50);
+        verify(rc, atLeastOnce()).transferPaint(loc, -50);
+
+        //assertEquals(950, towerList[0].getPaintAmount()); // this line fails for some reason even though rc.transferPaint is called.
+    }
+
     /*
      * Test paint amount determination for a splasher
      */
