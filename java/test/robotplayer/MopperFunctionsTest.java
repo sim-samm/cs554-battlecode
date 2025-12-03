@@ -140,6 +140,33 @@ public class MopperFunctionsTest {
     }
 
     /**
+     * Test that the mopper can find a ruin with enemy paint
+     * @throws GameActionException
+     */
+    @Test
+    public void testMopperCanFindClosestRuin() throws GameActionException {
+        // mock the robot controller
+        RobotController rc = mock(RobotController.class);
+
+        // define some info about a ruin
+        MapLocation ruinLoc = new MapLocation(10, 10);
+        MapLocation[] ruins = {ruinLoc};
+        MapInfo ruinInfo = new MapInfo(ruinLoc, false, false, PaintType.ENEMY_PRIMARY, PaintType.ENEMY_PRIMARY, true, false);
+
+        // define results
+        when(rc.getLocation()).thenReturn(new MapLocation(7, 10));
+        when(rc.senseNearbyRuins(-1)).thenReturn(ruins);
+        when(rc.senseMapInfo(ruinLoc)).thenReturn(ruinInfo);
+
+        // call the function
+        MopperFunctions.findClosestRuinWithEnemyTiles(rc);
+
+        // verify that senseNearbyRuins was called once and getLocation was called twice
+        verify(rc, times(1)).senseNearbyRuins(-1);
+        verify(rc, times(2)).getLocation();
+    }
+
+    /**
      * Test that a mopper can move in a random direction north
      * @throws GameActionException
      */
