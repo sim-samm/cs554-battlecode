@@ -199,20 +199,25 @@ public class SoldierHandlerTest {
     public void testRun_MovesTowardRuin() throws GameActionException {
         // Given: Nearby unoccupied ruin
         MapLocation ruinLoc = new MapLocation(15, 10);
+        MapLocation towerLoc = new MapLocation(12, 10);
+        RobotInfo tower = createMockRobotInfo(towerLoc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        when(tower.getLocation()).thenReturn(towerLoc);
+        when(tower.getID()).thenReturn(2);
+        
         when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
-        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[]{tower});
         when(rc.senseNearbyRuins(anyInt())).thenReturn(new MapLocation[]{ruinLoc});
         when(rc.senseRobotAtLocation(ruinLoc)).thenReturn(null); // Not occupied
         when(rc.getChips()).thenReturn(1000); // < 1400
-        when(rc.canBroadcastMessage()).thenReturn(true);
+        when(rc.canSendMessage(any(MapLocation.class), anyInt())).thenReturn(true);
         when(rc.senseMapInfo(any(MapLocation.class))).thenReturn(mock(MapInfo.class));
         when(rc.senseNearbyMapInfos(any(MapLocation.class), anyInt())).thenReturn(new MapInfo[0]);
         
         // When: run() is called
         handler.run(rc);
         
-        // Then: SAVE_CHIPS signal is broadcast
-        verify(rc, atLeastOnce()).broadcastMessage(1111); // SAVE_CHIPS
+        // Then: SAVE_CHIPS signal is sent to nearby towers (not broadcast, soldiers use sendMessage)
+        verify(rc, atLeastOnce()).sendMessage(any(MapLocation.class), eq(1111)); // SAVE_CHIPS
     }
 
     /**
@@ -224,6 +229,10 @@ public class SoldierHandlerTest {
         // Given: Ruin occupied by allied tower
         MapLocation ruinLoc = new MapLocation(15, 10);
         RobotInfo tower = createMockRobotInfo(ruinLoc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        when(tower.getLocation()).thenReturn(ruinLoc);
+        when(tower.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
+        when(tower.getTeam()).thenReturn(Team.A);
+        
         when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
         when(rc.senseNearbyRuins(anyInt())).thenReturn(new MapLocation[]{ruinLoc});
@@ -326,12 +335,17 @@ public class SoldierHandlerTest {
     public void testRun_SendsSaveChipsWhilePainting() throws GameActionException {
         // Given: Unoccupied ruin, pattern marked, chips < 1400
         MapLocation ruinLoc = new MapLocation(15, 10);
+        MapLocation towerLoc = new MapLocation(12, 10);
+        RobotInfo tower = createMockRobotInfo(towerLoc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        when(tower.getLocation()).thenReturn(towerLoc);
+        when(tower.getID()).thenReturn(2);
+        
         when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
-        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[]{tower});
         when(rc.senseNearbyRuins(anyInt())).thenReturn(new MapLocation[]{ruinLoc});
         when(rc.senseRobotAtLocation(ruinLoc)).thenReturn(null);
         when(rc.getChips()).thenReturn(1000); // < 1400
-        when(rc.canBroadcastMessage()).thenReturn(true);
+        when(rc.canSendMessage(any(MapLocation.class), anyInt())).thenReturn(true);
         
         MapInfo markInfo = mock(MapInfo.class);
         when(markInfo.getMark()).thenReturn(PaintType.ALLY_PRIMARY);
@@ -341,8 +355,8 @@ public class SoldierHandlerTest {
         // When: run() is called
         handler.run(rc);
         
-        // Then: SAVE_CHIPS signal is broadcast
-        verify(rc, atLeastOnce()).broadcastMessage(1111);
+        // Then: SAVE_CHIPS signal is sent to nearby towers (not broadcast, soldiers use sendMessage)
+        verify(rc, atLeastOnce()).sendMessage(any(MapLocation.class), eq(1111));
     }
 
     /**

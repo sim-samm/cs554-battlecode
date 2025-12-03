@@ -161,6 +161,7 @@ public class MopperFunctionsTest {
         
         // Adjacent enemy robot
         RobotInfo enemyRobot = createMockRobotInfo(enemyLoc, UnitType.SOLDIER, Team.B);
+        when(enemyRobot.getLocation()).thenReturn(enemyLoc);
         when(rc.senseNearbyRobots(anyInt(), eq(Team.B))).thenReturn(new RobotInfo[]{enemyRobot});
         
         MapLocation result = MopperFunctions.findEnemyTile(rc);
@@ -400,10 +401,12 @@ public class MopperFunctionsTest {
         when(rc.getLocation()).thenReturn(mopperLoc);
         when(rc.getTeam()).thenReturn(Team.A);
         when(rc.getPaint()).thenReturn(50); // < 100
-        when(rc.getActionCooldownTurns()).thenReturn(5);
+        when(rc.getActionCooldownTurns()).thenReturn(5); // < ATTACK_COOLDOWN_LIMIT (10)
         when(rc.isActionReady()).thenReturn(true);
         
         RobotInfo tower = createMockRobotInfo(towerLoc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        when(tower.getLocation()).thenReturn(towerLoc);
+        when(tower.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
         RobotInfo[] robots = {tower};
         when(rc.senseNearbyRobots(mopperLoc, -1, Team.A)).thenReturn(robots);
         when(rc.canTransferPaint(towerLoc, -50)).thenReturn(true);
@@ -444,10 +447,12 @@ public class MopperFunctionsTest {
         when(rc.getLocation()).thenReturn(mopperLoc);
         when(rc.getTeam()).thenReturn(Team.A);
         when(rc.getPaint()).thenReturn(100); // >= 60
-        when(rc.getActionCooldownTurns()).thenReturn(5);
+        when(rc.getActionCooldownTurns()).thenReturn(5); // < ATTACK_COOLDOWN_LIMIT (10)
         when(rc.isActionReady()).thenReturn(true);
         
         RobotInfo tower = createMockRobotInfo(towerLoc, UnitType.LEVEL_ONE_PAINT_TOWER, Team.A);
+        when(tower.getLocation()).thenReturn(towerLoc);
+        when(tower.getType()).thenReturn(UnitType.LEVEL_ONE_PAINT_TOWER);
         when(tower.getPaintAmount()).thenReturn(400); // < 50% of 1000
         RobotInfo[] robots = {tower};
         when(rc.senseNearbyRobots(mopperLoc, -1, Team.A)).thenReturn(robots);

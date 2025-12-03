@@ -2835,6 +2835,13 @@ public class RobotPlayerTest {
         
         // Create mock enemy robot
         RobotInfo enemyRobot = createMockRobotInfo(enemyLoc, UnitType.SOLDIER, Team.B);
+        // Ensure getLocation() returns the location (both via reflection and method mock)
+        when(enemyRobot.getLocation()).thenReturn(enemyLoc);
+        when(enemyRobot.getType()).thenReturn(UnitType.SOLDIER);
+        when(enemyRobot.getTeam()).thenReturn(Team.B);
+        // Mock for refillPaintFromTowers and transferPaintToAlly (uses MapLocation, int, Team signature)
+        when(rc.senseNearbyRobots(any(MapLocation.class), anyInt(), eq(Team.A))).thenReturn(new RobotInfo[0]);
+        // Mock for enemy detection (uses int, Team signature)
         when(rc.senseNearbyRobots(anyInt(), eq(Team.B))).thenReturn(new RobotInfo[]{enemyRobot});
         when(rc.senseNearbyRobots(anyInt(), eq(Team.A))).thenReturn(new RobotInfo[0]);
         when(rc.canMopSwing(any(Direction.class))).thenReturn(false);
@@ -2843,9 +2850,12 @@ public class RobotPlayerTest {
         MapInfo mapInfo = mock(MapInfo.class);
         when(mapInfo.getPaint()).thenReturn(PaintType.EMPTY);
         when(rc.senseMapInfo(any(MapLocation.class))).thenReturn(mapInfo);
+        when(rc.senseNearbyMapInfos(anyInt())).thenReturn(new MapInfo[0]);
         when(rc.senseNearbyMapInfos(any(MapLocation.class))).thenReturn(new MapInfo[0]);
         when(rc.senseNearbyRuins(anyInt())).thenReturn(new MapLocation[0]);
         when(rc.canAttack(any(MapLocation.class))).thenReturn(false);
+        when(rc.isMovementReady()).thenReturn(false); // Prevent movement in attackNearestEnemy
+        when(rc.canMove(any(Direction.class))).thenReturn(false);
         
         // Call runMopper
         RobotPlayer.runMopper(rc);
@@ -2870,9 +2880,34 @@ public class RobotPlayerTest {
         when(rc.getPaint()).thenReturn(300);
         when(rc.getActionCooldownTurns()).thenReturn(0);
         when(rc.getMovementCooldownTurns()).thenReturn(0);
+        // Mock senseNearbyRobots for both signatures (including for calculateClumpingPenalty which uses adjacentLoc, 0, team)
+        // Also for managePaintResources which uses range 2, and updateTeamCommunication which uses SPLASHER_VISION_RADIUS_SQUARED
         when(rc.senseNearbyRobots(anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        when(rc.senseNearbyRobots(eq(2), any(Team.class))).thenReturn(new RobotInfo[0]);
+        when(rc.senseNearbyRobots(eq(20), any(Team.class))).thenReturn(new RobotInfo[0]); // SPLASHER_VISION_RADIUS_SQUARED = 20
+        when(rc.senseNearbyRobots(any(MapLocation.class), anyInt(), any(Team.class))).thenReturn(new RobotInfo[0]);
+        when(rc.senseNearbyRobots(any(MapLocation.class), eq(0), any(Team.class))).thenReturn(new RobotInfo[0]);
         when(rc.senseNearbyMapInfos(anyInt())).thenReturn(new MapInfo[0]);
         when(rc.canAttack(any(MapLocation.class))).thenReturn(false);
+        when(rc.isActionReady()).thenReturn(false);
+        when(rc.isMovementReady()).thenReturn(false);
+        
+        // Mock MapInfo for calculateClumpingPenalty and other methods
+        MapInfo currentTile = mock(MapInfo.class);
+        // Use actual PaintType enum value (EMPTY is not enemy)
+        when(currentTile.getPaint()).thenReturn(PaintType.EMPTY);
+        when(currentTile.isWall()).thenReturn(false);
+        when(currentTile.hasRuin()).thenReturn(false);
+        when(rc.senseMapInfo(any(MapLocation.class))).thenReturn(currentTile);
+        
+        // Mock for managePaintResources and updateTeamCommunication
+        when(rc.readMessages(anyInt())).thenReturn(new Message[0]);
+        when(rc.getRoundNum()).thenReturn(1);
+        when(rc.canBroadcastMessage()).thenReturn(false);
+        when(rc.canSendMessage(any(MapLocation.class), anyInt())).thenReturn(false);
+        
+        // Mock Clock.getBytecodeNum() - this is a static method, so we can't easily mock it
+        // The test will work if we just let it call the real method
         
         // Call runSplasher
         RobotPlayer.runSplasher(rc);
