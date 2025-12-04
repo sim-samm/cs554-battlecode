@@ -31,6 +31,10 @@ public class SoldierHandler extends BaseUnitHandler {
         this.knownAlliedTowerLocations = new HashSet<>();
     }
     
+    
+    // Not sure this is the right spot for this with refactor, but for now just testing
+    private int turnsWithoutPainting = 0;
+
     /**
      * Runs a single turn for a Soldier.
      * This method contains all the logic previously in RobotPlayer.runSoldier().
@@ -139,18 +143,55 @@ public class SoldierHandler extends BaseUnitHandler {
                         System.out.println("[SAVE_CHIPS] Soldier #" + rc.getID() + " painting pattern at " + targetLoc + " with chips " + currentChips + " < 1400 - sending periodic SAVE_CHIPS signal");
                         SoldierMessaging.broadcastSaveChipsSignal(rc);
                     }
+
                     // Fill in any spots in the pattern with the appropriate paint.
-                    for (MapInfo patternTile : rc.senseNearbyMapInfos(targetLoc, 8)) {
-                        if (patternTile.getMark() != patternTile.getPaint() && patternTile.getMark() != PaintType.EMPTY) {
-                            boolean useSecondaryColor = patternTile.getMark() == PaintType.ALLY_SECONDARY;
-                            if (rc.canAttack(patternTile.getMapLocation()))
-                                rc.attack(patternTile.getMapLocation(), useSecondaryColor);
-                        }
-                    }
+		    boolean didPaint = false;
+		    for (MapInfo patternTile : rc.senseNearbyMapInfos(targetLoc, 8)) {
+    		        if (patternTile.getMark() != patternTile.getPaint() && patternTile.getMark() != PaintType.EMPTY) {
+        	  	    boolean useSecondaryColor = patternTile.getMark() == PaintType.ALLY_SECONDARY;
+        		    if (rc.canAttack(patternTile.getMapLocation())) {
+             			rc.attack(patternTile.getMapLocation(), useSecondaryColor);
+            			didPaint = true;
+        		     }
+    			}
+		    }
+		    
+		    // increment turnswithoutpainting if we ain't painting		
+		    if (didPaint) {
+    			turnsWithoutPainting = 0;
+		    } else {
+    			turnsWithoutPainting++;
+		    }
+			
+		 
+
                     // Monitor chips and complete tower when painting is complete and chips >= 1000.
                     // This continuously polls rc.getChips() after painting is complete to know the precise
                     // moment the team has 1000 chips required for finalization.
                     SoldierTowerBuilder.monitorChipsAndCompleteTower(rc, targetLoc);
+
+
+		    if (turnsWithoutPainting > SoldierConstants.DISRUPTED_PATTERN_THRESHOLD && !SoldierTowerBuilder.isPaintingComplete(rc, targetLoc)) {
+		        // Clear existing marks
+		        for (MapInfo tile : rc.senseNearbyMapInfos(targetLoc, 8)) {
+		            MapLocation tileLoc = tile.getMapLocation();
+		            if (tile.getMark() != PaintType.EMPTY && rc.canRemoveMark(tileLoc)) {
+		                rc.removeMark(tileLoc);
+		            }
+		        }
+		        // Remark as defense tower
+		        UnitType defenseType = UnitType.LEVEL_ONE_DEFENSE_TOWER;
+		        if (rc.canMarkTowerPattern(defenseType, targetLoc)) {
+		            rc.markTowerPattern(defenseType, targetLoc);
+		            System.out.println("[DISRUPTED] Soldier #" + rc.getID() + " remarked disrupted pattern at " + targetLoc + " as DEFENSE");
+		        } else {
+		            // Abandon if cannot remark
+		            targetLoc = null;
+		            System.out.println("[DISRUPTED] Soldier #" + rc.getID() + " abandoned disrupted pattern at " + targetLoc);
+		        }
+		        turnsWithoutPainting = 0;
+		    }
+
                 } else {
                     targetLoc = null;
                 }
